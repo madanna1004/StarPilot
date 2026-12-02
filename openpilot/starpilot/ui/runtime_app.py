@@ -201,10 +201,29 @@ class StarShellSession:
         self.view.onroad.extra_overlays = lambda rect, state: camera_owner.render_model_source_layer(rect, show_long_indicator=None)
       else:
         from openpilot.starpilot.ui.onroad_traffic_signal import render_traffic_signal
+        try:
+          from openpilot.starpilot.ui.onroad_speed_camera import render_speed_camera
+        except Exception:
+          render_speed_camera = None
+          cloudlog.exception("speed camera widget unavailable")
+
+        overlay_failure_logged: dict[str, float] = {}
+
+        def run_overlay(name, draw, *args):
+          # One bad NDA frame must not take down the driving UI or flood the log (at most one entry per minute).
+          try:
+            draw(*args)
+          except Exception:
+            now = time.monotonic()
+            if now - overlay_failure_logged.get(name, -1e9) >= 60.0:
+              overlay_failure_logged[name] = now
+              cloudlog.exception(f"{name} overlay failed")
 
         def large_overlays(rect, state):
           camera_owner.render_model_source_layer(rect)
-          render_traffic_signal(self.fonts, rect, ui_state.sm)
+          run_overlay("traffic signal", render_traffic_signal, self.fonts, rect, ui_state.sm)
+          if render_speed_camera is not None:
+            run_overlay("speed camera widget", render_speed_camera, self.fonts, rect, ui_state.sm, state)
         self.view.onroad.extra_overlays = large_overlays
     except Exception:
       self.fonts.close()
