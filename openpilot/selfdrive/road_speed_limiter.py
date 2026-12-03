@@ -17,6 +17,7 @@ from openpilot.cereal import messaging
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive import nda_capture
 from openpilot.selfdrive.navi_camera import SECTION_SMOOTH_CAMERA_TYPES, RearCameraMotion, traffic_signal_fields
 
 CAMERA_SPEED_FACTOR = 1.0
@@ -160,6 +161,7 @@ class NaviServer:
     try:
       data, self.remote_addr = sock.recvfrom(2048)
       port = sock.getsockname()[1]
+      nda_capture.capture(data, port, 2048)  # temporary: off unless /data/nda_capture/ENABLED exists
       if port not in self.seen_receive_ports:
         self.seen_receive_ports.add(port)
         cloudlog.info(f"road_speed_limiter: first packet on port {port} from {self.remote_addr[0]}")
