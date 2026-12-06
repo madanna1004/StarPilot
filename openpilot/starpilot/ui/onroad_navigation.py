@@ -14,6 +14,9 @@ from openpilot.starpilot.ui.presentation import FontRole, Profile
 FAR_TURN_M = 1500.
 THEN_MAX_GAP_M = 400.
 LANES_SHOW_M = 800.
+# Local: the large card without a saved size is drawn 1.3x, matching the Carrot card; it grows left and down from
+# the placed top-right corner. Galaxy can't size this widget on the comma layout, so a saved width/height is kept as is.
+LARGE_CARD_SCALE = 1.3
 
 
 def _overlaps_slc_actions(rect, profile, state) -> bool:
@@ -63,6 +66,9 @@ class NavigationCard:
     x, y = (placed["x"], placed["y"]) if placed is not None else (1230, 355)
     x += state.viewport_width - 1860
     width, height = (placed.get('width', NAV_CARD_SIZE[0]), placed.get('height', NAV_CARD_SIZE[1])) if placed else NAV_CARD_SIZE
+    if placed is None or 'width' not in placed:
+      scaled = round(width * LARGE_CARD_SCALE)
+      x, width, height = x + width - scaled, scaled, round(height * LARGE_CARD_SCALE)
     icon_size = 112 * width / NAV_CARD_SIZE[0]
     return rl.Rectangle(x + width - icon_size, y, icon_size, icon_size) if self.collapsed else rl.Rectangle(x, y, width, height)
 
