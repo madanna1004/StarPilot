@@ -14,6 +14,11 @@ from openpilot.starpilot.ui.presentation import FontRole, Profile
 FAR_TURN_M = 1500.
 THEN_MAX_GAP_M = 400.
 LANES_SHOW_M = 800.
+# Local: the large card without a saved size is drawn 1.3x, matching the Carrot card; it grows left and down from
+# the placed top-right corner. Galaxy can't size this widget on the comma layout, so a saved width/height is kept as is.
+LARGE_CARD_SCALE = 1.3
+# Local: larger guidance line in the large card (was 38), kept to one line so it stays inside the header.
+LARGE_TEXT_SIZE = 48
 
 
 def _overlaps_slc_actions(rect, profile, state) -> bool:
@@ -63,6 +68,9 @@ class NavigationCard:
     x, y = (placed["x"], placed["y"]) if placed is not None else (1230, 355)
     x += state.viewport_width - 1860
     width, height = (placed.get('width', NAV_CARD_SIZE[0]), placed.get('height', NAV_CARD_SIZE[1])) if placed else NAV_CARD_SIZE
+    if placed is None or 'width' not in placed:
+      scaled = round(width * LARGE_CARD_SCALE)
+      x, width, height = x + width - scaled, scaled, round(height * LARGE_CARD_SCALE)
     icon_size = 112 * width / NAV_CARD_SIZE[0]
     return rl.Rectangle(x + width - icon_size, y, icon_size, icon_size) if self.collapsed else rl.Rectangle(x, y, width, height)
 
@@ -167,13 +175,13 @@ class NavigationCard:
                           rl.Rectangle(rect.x + padding, rect.y + (header - size) / 2, size, size), rl.Vector2(0, 0), 0, rl.WHITE)
     x = rect.x + padding * (1 if lanes else 2) + (0 if lanes else size)
     width = rect.x + rect.width - padding - x
-    distance_size, text_size = (32, 20) if compact else (66, 38)
+    distance_size, text_size = (32, 20) if compact else (66, LARGE_TEXT_SIZE)
     distance = 'Arrived' if nav.arrived else distance_text(nav.distance_m, state.metric)
     far = not nav.arrived and nav.distance_m > FAR_TURN_M
     y = rect.y + (8 if compact else 12)
     self.fonts.draw(distance, FontRole.BOLD, distance_size, x, y, rl.WHITE)
     y += distance_size + (2 if compact else 4)
-    lines = self._lines(nav.text, width, text_size, max_lines=1 if far or lanes else 2)
+    lines = self._lines(nav.text, width, text_size, max_lines=1 if far or lanes or not compact else 2)
     for i, text in enumerate(lines):
       self.fonts.draw(text, FontRole.SEMI_BOLD, text_size, x, y + i * (text_size + 2), rl.Color(222, 214, 244, 255))
     if nav.arrived:
