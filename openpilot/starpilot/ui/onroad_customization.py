@@ -167,7 +167,9 @@ for _profile, _geometry in {"large": (580, 68, 640, 344), "compact": (168, 44, 1
 # It starts disabled so an upgrade never adds a new onroad element without the
 # driver's choice; validation below adds the placement to older documents.
 CLOCK_WIDGET = "clock"
-for _profile, _geometry in {"large": (300, 72, 780, 430), "compact": (118, 20, 330, 3)}.items():
+# Local (Bolt EV comma 3): the large clock also draws a date line, so its box is taller (was 300 x 72).
+# 2026-12-06: 340 x 190 for CarrotPilot's 100 px time / 60 px date in the top-left corner.
+for _profile, _geometry in {"large": (340, 190, 780, 430), "compact": (118, 20, 330, 3)}.items():
   _clock_widget = _widget("Clock", CLOCK_WIDGET, *_geometry)
   _clock_widget["default"]["enabled"] = False
   PROFILES[_profile]["widgets"][CLOCK_WIDGET] = _clock_widget
