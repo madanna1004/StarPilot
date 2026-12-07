@@ -22,6 +22,7 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.starpilot.navigation.intent import NAVIGATION_BRAKE_MAGNITUDE, cruise_ceiling as navigation_ceiling
+NAVIGATION_SPEED_CONTROL = False  # local: navigation is display only on this car
 from openpilot.starpilot.car.tesla.preap_adaptive import startup_owner as preap_adaptive_owner
 from openpilot.starpilot.longitudinal.vehicle_policy import forecast_should_stop, planner_cost_owner, far_follow_owner
 from openpilot.starpilot.longitudinal.cruise_ceiling import CruiseCeiling, CurveCeiling, select_cruise_ceiling, select_curve_ceiling
@@ -330,7 +331,9 @@ class LongitudinalPlanner:
     self.last_curve_ceiling_applied = False
     if curve.effective_mps is not None:
       v_cruise = curve.effective_mps
-    navigation_target = navigation_ceiling(sm, self.CP, sample_now_ns, v_cruise) if profile_eligible else None
+    # Display-only navigation (local change): route guidance never lowers the cruise speed.
+    navigation_target = (navigation_ceiling(sm, self.CP, sample_now_ns, v_cruise)
+                         if profile_eligible and NAVIGATION_SPEED_CONTROL else None)
     if navigation_target is not None:
       v_cruise = min(v_cruise, navigation_target)
     self.last_nda_limit_kph = nda_limit_kph if nda_limit_kph is not None else 0.0
