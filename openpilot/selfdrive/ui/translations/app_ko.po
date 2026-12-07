@@ -23513,3 +23513,30 @@ msgstr "조향 및 버튼"
 msgid "Storage & Account"
 msgstr "저장 공간 및 계정"
 
+# Local (Bolt EV comma 3, 2026-12-07): onroad alert texts that showed in English
+msgid "Automatic Lane Change Pending"
+msgstr "자동 차선 변경 대기"
+
+msgid "Check surroundings; steer to confirm now"
+msgstr "주변을 확인하세요 · 바로 변경하려면 핸들을 돌리세요"
+
+msgid "Lane Change Pending"
+msgstr "차선 변경 대기"
+
+msgid "Check surroundings"
+msgstr "주변을 확인하세요"
+
+msgid "Automatic Change Unavailable"
+msgstr "자동 차선 변경 불가"
+
+msgid "Steer to confirm when safe"
+msgstr "안전할 때 핸들을 돌려 변경하세요"
+
+msgid "Enhanced Stop"
+msgstr "정지 유지"
+
+msgid "Press RES or accelerator to proceed"
+msgstr "출발하려면 RES 또는 가속 페달을 누르세요"
+
+msgid "Bookmark #{} Saved"
+msgstr "북마크 #{} 저장됨"
