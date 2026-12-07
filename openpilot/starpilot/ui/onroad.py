@@ -34,7 +34,7 @@ from openpilot.starpilot.ui.onroad_widget_style import draw_top_scrim
 from openpilot.starpilot.ui.onroad_cem_gauge import AetherGauge
 from openpilot.starpilot.ui.live_developer_sidebar import render_sidebar as render_live_sidebar
 from openpilot.starpilot.ui.layout_preview_sidebar import SIDEBAR_WIDTH
-from openpilot.starpilot.ui.onroad_state import AlertSize, OnroadState, manual_slc_confirmation, slc_action_occludes
+from openpilot.starpilot.ui.onroad_state import AlertSize, OnroadState, is_lane_change_notice, manual_slc_confirmation, slc_action_occludes
 from openpilot.starpilot.ui.onroad_stopped_timer import duration_color, duration_text, timer_size
 from openpilot.starpilot.ui.onroad_torque import TorqueBarWidget
 from openpilot.starpilot.ui.onroad_navigation import NavigationCard
@@ -83,6 +83,18 @@ def driving_mode_description(state: OnroadState) -> str:
 def clock_text(now: datetime | None = None, use_24_hour: bool = False) -> str:
   value = now or datetime.now().astimezone()
   return value.strftime('%H:%M') if use_24_hour else value.strftime('%I:%M %p').lstrip('0')
+
+
+# Local (Bolt EV comma 3): large clock sizes and its Korean date line, as on CarrotPilot ("12-06(토)").
+# Sizes are before the large profile's 1.242 font scale. 81/48 matched CarrotPilot's nominal 100/60 px but looked small;
+# 101/60 (2026-12-06) draws digits ~76 px / ~51 px tall.
+CLOCK_TIME_SIZE = 101
+CLOCK_DATE_SIZE = 60
+WEEKDAYS_KO = ("월", "화", "수", "목", "금", "토", "일")
+
+
+def date_text(now: datetime) -> str:
+  return f"{now:%m-%d}({WEEKDAYS_KO[now.weekday()]})"
 
 
 def axis_status_color(state: OnroadState) -> rl.Color:
@@ -252,7 +264,7 @@ class OnroadView:
   def _clock(self, state: OnroadState, center_shift: float = 0) -> None:
     profile = self.fonts.profile
     position = placement(state.customization, profile, CLOCK_WIDGET)
-    if (not position["enabled"] or state.alert.size != AlertSize.NONE or
+    if (not position["enabled"] or (state.alert.size != AlertSize.NONE and not is_lane_change_notice(state.alert)) or
         state.appearance.camera_view == CameraViewChoice.DRIVER or state.reverse_driver_camera):
       return
     width, height = widget_size(state.customization, profile, CLOCK_WIDGET)
@@ -262,6 +274,9 @@ class OnroadView:
     if now is None:
       return
     text = clock_text(now, use_24_hour=state.customization.get("clock24Hour", False))
+    if profile == Profile.LARGE:
+      self._clock_with_date(state, position, width, height, now, text, center_shift)
+      return
     measured = self.fonts.measure(text, role, size)
     x = position["x"] + center_shift + (width - measured.width) / 2
     y = position["y"] + (height - measured.height) / 2
@@ -273,6 +288,29 @@ class OnroadView:
     offset_px = 2 if profile == Profile.LARGE else 1
     self.fonts.draw(text, role, size, x + offset_px, y + offset_px, rl.Color(0, 0, 0, min(color.a, 170)))
     self.fonts.draw(text, role, size, x, y, color)
+
+  def _clock_with_date(self, state: OnroadState, position, width, height, now: datetime, text: str, center_shift: float) -> None:
+    """Local (Bolt EV comma 3, 2026-12-06): CarrotPilot-style large clock, a big time over a 'MM-DD(요일)' line."""
+    profile = self.fonts.profile
+    lines = ((text, FontRole.BOLD, CLOCK_TIME_SIZE), (date_text(now), FontRole.SEMI_BOLD, CLOCK_DATE_SIZE))
+    inks = [self.fonts.vertical_ink(line, role, size) for line, role, size in lines]
+    gap = 10
+    total = sum(bottom - top for top, bottom in inks) + gap
+    top_y = position["y"] + (height - total) / 2
+    left_x, right_x, drawn = 1e9, -1e9, []
+    for (line, role, size), (ink_top, ink_bottom) in zip(lines, inks):
+      x = position["x"] + center_shift + (width - self.fonts.measure(line, role, size).width) / 2
+      left, right = self.fonts.horizontal_ink(line, role, size)
+      left_x, right_x = min(left_x, x + left), max(right_x, x + right)
+      drawn.append((line, role, size, x, top_y - ink_top))
+      top_y += ink_bottom - ink_top + gap
+    if slc_action_occludes(profile, state, (left_x, position["y"], right_x, position["y"] + height)):
+      return
+    color = rl.Color(*rgba(state.customization, "text", profile, CLOCK_WIDGET))
+    shadow = rl.Color(0, 0, 0, min(color.a, 170))
+    for line, role, size, x, y in drawn:
+      self.fonts.draw(line, role, size, x + 3, y + 3, shadow)
+      self.fonts.draw(line, role, size, x, y, color)
 
   def _weather(self, state: OnroadState, center_shift: float = 0) -> None:
     if (not placement(state.customization, self.fonts.profile, 'weather')['enabled'] or
@@ -329,9 +367,10 @@ class OnroadView:
       if placement(state.customization, profile, "current_speed")["enabled"]:
         speed_content = rl.Rectangle(content.x + (width - 1860) / 2, content.y, content.width, content.height)
         submit("current_speed", lambda: self.current_speed.render(speed_content, state))
+      if ((state.alert.size == AlertSize.NONE or is_lane_change_notice(state.alert)) and
+          placement(state.customization, profile, "steering_wheel")["enabled"]):
+        submit("steering_wheel", lambda: self.steering_wheel.render(content, state))  # local: stays up for lane-change notices
       if state.alert.size == AlertSize.NONE:
-        if placement(state.customization, profile, "steering_wheel")["enabled"]:
-          submit("steering_wheel", lambda: self.steering_wheel.render(content, state))
         if placement(state.customization, profile, "torque_bar")["enabled"]:
           submit("torque_bar", lambda: self.torque_bar.render(content, state, width if self.projection_viewport else 2160))
         if state.stopped_duration_s is not None:
@@ -405,9 +444,10 @@ class OnroadView:
         if placement(state.customization, "large", "current_speed")["enabled"]:
           speed_content = rl.Rectangle(content.x + right_shift / 2, content.y, content.width, content.height)
           self.current_speed.render(speed_content, state)
+        if ((state.alert.size == AlertSize.NONE or is_lane_change_notice(state.alert)) and
+            placement(state.customization, "large", "steering_wheel")["enabled"]):
+          self.steering_wheel.render(content, state)  # local: stays up for lane-change notices
         if state.alert.size == AlertSize.NONE:
-          if placement(state.customization, "large", "steering_wheel")["enabled"]:
-            self.steering_wheel.render(content, state)
           if placement(state.customization, "large", "torque_bar")["enabled"]:
             self.torque_bar.render(content, state, width if self.projection_viewport else 2160)
           if state.stopped_duration_s is not None:
