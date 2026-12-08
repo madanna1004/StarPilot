@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 import hashlib
 import json
+import time
 
 import numpy as np
 from PIL import Image
@@ -13,6 +14,11 @@ from openpilot.starpilot.ui.raylib import rl
 
 from openpilot.system.ui.lib.multilang import TRANSLATIONS_DIR, multilang, tr_display as tr
 from openpilot.system.ui.lib.display_translation import native_text
+
+
+# Local: the language atlas grows when new text (road names) brings characters it lacks, instead of drawing '?'.
+LANGUAGE_FONT_REBUILD_S = 2.0
+LANGUAGE_FONT_MAX_CHARS = 4000
 
 
 class Profile(StrEnum):
@@ -119,6 +125,9 @@ class BitmapFonts:
     self._horizontal_ink: dict[tuple, tuple[float, float]] = {}
     self._glyph_ink: dict[str, dict[int, tuple[int, int] | None]] = {}
     self._codepoints: dict[str, frozenset[int]] = {}
+    self._language_chars: set[str] = set()
+    self._language_base: set[str] = set()
+    self._language_built_at = -1e9
     default_texture_id = rl.get_font_default().texture.id
     try:
       for filename in dict.fromkeys(font_filename(self.profile, role) for role in FontRole):
@@ -152,27 +161,45 @@ class BitmapFonts:
     language = multilang.language
     fonts = self._language_fonts
     if language not in fonts:
-      filename = {"ja": "NotoSansCJKjp-Regular.otf", "ko": "NotoSansCJKkr-Regular.otf",
-                  "zh-CHS": "NotoSansCJKsc-Regular.otf", "zh-CHT": "NotoSansCJKtc-Regular.otf",
-                  "th": "NotoSansThai-Regular.ttf"}.get(language, "Inter-Regular.ttf")
-      directory = Path(__file__).parents[2] / "selfdrive/assets/fonts"
-      chars = set(map(chr, range(32, 127))) | set(text)
-      chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
-      points = sorted(map(ord, chars))
-      glyphs = np.array(points, dtype=np.int32)
-      font = rl.load_font_ex(str(directory / filename), 64, glyphs, len(points))
-      if font.texture.id in (0, rl.get_font_default().texture.id) or font.glyphCount == 0:
-        raise RuntimeError(f"Unable to load language font {filename}")
-      for previous in fonts.values():
-        rl.unload_font(previous)
-      fonts.clear()
-      self._measurements.clear()
-      self._vertical_ink.clear()
-      self._horizontal_ink.clear()
-      fonts[language] = font
-      rl.gen_texture_mipmaps(font.texture)
-      rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_TRILINEAR)
+      base = set(map(chr, range(32, 127)))
+      base.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
+      self._build_language_font(language, base, set(text), first=True)
+    else:
+      missing = set(text) - self._language_chars
+      if missing and time.monotonic() - self._language_built_at >= LANGUAGE_FONT_REBUILD_S:
+        self._build_language_font(language, self._language_base, missing)
     return fonts[language]
+
+  def _build_language_font(self, language: str, base: set[str], extra: set[str], *, first: bool = False) -> None:
+    fonts = self._language_fonts
+    filename = {"ja": "NotoSansCJKjp-Regular.otf", "ko": "NotoSansCJKkr-Regular.otf",
+                "zh-CHS": "NotoSansCJKsc-Regular.otf", "zh-CHT": "NotoSansCJKtc-Regular.otf",
+                "th": "NotoSansThai-Regular.ttf"}.get(language, "Inter-Regular.ttf")
+    directory = Path(__file__).parents[2] / "selfdrive/assets/fonts"
+    chars = (base if first else self._language_chars) | extra
+    if len(chars) > LANGUAGE_FONT_MAX_CHARS:
+      chars = base | extra
+    self._language_built_at = time.monotonic()
+    points = sorted(map(ord, chars))
+    glyphs = np.array(points, dtype=np.int32)
+    font = rl.load_font_ex(str(directory / filename), 64, glyphs, len(points))
+    if font.texture.id in (0, rl.get_font_default().texture.id) or font.glyphCount == 0:
+      if first:
+        raise RuntimeError(f"Unable to load language font {filename}")
+      self._language_chars |= extra  # keep the current atlas; don't retry these characters every few seconds
+      return
+    if fonts:
+      rl.rl_draw_render_batch_active()  # draws already queued with the old atlas
+    for previous in fonts.values():
+      rl.unload_font(previous)
+    fonts.clear()
+    self._measurements.clear()
+    self._vertical_ink.clear()
+    self._horizontal_ink.clear()
+    fonts[language] = font
+    self._language_chars, self._language_base = chars, base
+    rl.gen_texture_mipmaps(font.texture)
+    rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_TRILINEAR)
 
   def _optical_style(self, role: FontRole, fallback: bool = False) -> tuple[float, float]:
     if fallback:
@@ -294,6 +321,7 @@ class BitmapFonts:
         rl.unload_font(font)
     self._fonts.clear()
     self._language_fonts.clear()
+    self._language_chars, self._language_base = set(), set()
     self._vertical_ink.clear()
     self._horizontal_ink.clear()
     self._glyph_ink.clear()
