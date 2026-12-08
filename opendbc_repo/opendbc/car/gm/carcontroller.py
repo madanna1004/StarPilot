@@ -198,6 +198,19 @@ def bolt_pedal_slew(target: float, steady: float, accel: float, speed: float) ->
   return float(np.clip(target, steady - fall, steady + rise))
 
 
+# Local patch: start the no-ACC Bolt pedal ramp from just below break-away instead of 0 after a stop.
+# Logs show 0.14-0.16 does not move the car at standstill; motion begins near 0.17-0.20.
+BOLT_LAUNCH_PREFILL = 0.12
+
+
+def bolt_launch_prefill(steady: float, target: float, accel: float, speed: float, stopping: bool, driver: bool) -> float:
+  if stopping or driver or not (math.isfinite(accel) and math.isfinite(speed) and math.isfinite(target)):
+    return steady
+  if speed >= 0.25 or accel <= 0.05:
+    return steady
+  return max(steady, min(BOLT_LAUNCH_PREFILL, target))
+
+
 def bolt_acc_pedal_friction_brake(accel: float, speed: float, stopping: bool, low_speed_active: bool,
                                   mass: float, wheelbase: float, max_brake: int, *, acc_tune=False) -> tuple[int, bool]:
   tire_radius = 0.075 * wheelbase + 0.1453
@@ -913,6 +926,10 @@ class CarController(CarControllerBase):
           target = bolt_pedal_fraction(actuators.accel, CS.out.vEgo, paddle_pressed,
                                        cruise_trim=self.CP.carFingerprint in NO_ACC_BOLT_CAR)
           if self.pedal_active_last and not (paddle_switched and CS.out.vEgo > 1.0):
+            if self.CP.carFingerprint in NO_ACC_BOLT_CAR:
+              self.pedal_steady = bolt_launch_prefill(self.pedal_steady, target, actuators.accel, CS.out.vEgo,
+                                                      actuators.longControlState == LongCtrlState.stopping,
+                                                      CS.out.brakePressed or CS.out.gasPressed)
             self.pedal_steady = bolt_pedal_slew(target, self.pedal_steady, actuators.accel, CS.out.vEgo)
           else:
             self.pedal_steady = target
