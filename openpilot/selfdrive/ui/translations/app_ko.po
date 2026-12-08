@@ -23513,3 +23513,224 @@ msgstr "조향 및 버튼"
 msgid "Storage & Account"
 msgstr "저장 공간 및 계정"
 
+# Local (Bolt EV comma 3, 2026-12-07): onroad alert texts that showed in English
+msgid "Automatic Lane Change Pending"
+msgstr "자동 차선 변경 대기"
+
+msgid "Check surroundings; steer to confirm now"
+msgstr "주변을 확인하세요 · 바로 변경하려면 핸들을 돌리세요"
+
+msgid "Lane Change Pending"
+msgstr "차선 변경 대기"
+
+msgid "Check surroundings"
+msgstr "주변을 확인하세요"
+
+msgid "Automatic Change Unavailable"
+msgstr "자동 차선 변경 불가"
+
+msgid "Steer to confirm when safe"
+msgstr "안전할 때 핸들을 돌려 변경하세요"
+
+msgid "Enhanced Stop"
+msgstr "정지 유지"
+
+msgid "Press RES or accelerator to proceed"
+msgstr "출발하려면 RES 또는 가속 페달을 누르세요"
+
+msgid "Bookmark #{} Saved"
+msgstr "북마크 #{} 저장됨"
+
+# Local Korean menu translations (comma3 Bolt, 2026-12-08)
+
+msgid "Developer Parameters"
+msgstr "개발자 파라미터"
+
+msgid "Advanced steering parameters and total actuator delay"
+msgstr "고급 조향 파라미터 및 전체 액추에이터 지연"
+
+msgid "Driving Modes"
+msgstr "주행 모드"
+
+msgid "Choose Automatic, Chill or Experimental"
+msgstr "자동, 편안함, 실험 모드 중 선택"
+
+msgid "Advanced acceleration and braking parameters"
+msgstr "고급 가속 및 제동 파라미터"
+
+msgid "Match Speed Limit on Engage"
+msgstr "작동 시 제한 속도에 맞춤"
+
+msgid "Confirm limits"
+msgstr "제한 속도 확인"
+
+msgid "Both"
+msgstr "둘 다"
+
+msgid "Higher only"
+msgstr "높아질 때만"
+
+msgid "Lower only"
+msgstr "낮아질 때만"
+
+msgid "Adopt higher limits early"
+msgstr "높은 제한 속도 미리 적용"
+
+msgid "Adopt lower limits early"
+msgstr "낮은 제한 속도 미리 적용"
+
+msgid "{} s"
+msgstr "{}초"
+
+msgid "After an accelerator override"
+msgstr "가속 페달 개입 후"
+
+msgid "Cruise uses this target when you lift off the accelerator. Held speed stays at or below SET."
+msgstr "가속 페달에서 발을 떼면 크루즈가 이 목표 속도를 사용합니다. 유지 속도는 SET 속도를 넘지 않습니다."
+
+msgid "Resume the adjusted limit"
+msgstr "보정된 제한 속도로 복귀"
+
+msgid "Hold the speed you reached"
+msgstr "도달한 속도 유지"
+
+msgid "Use your SET speed"
+msgstr "SET 속도 사용"
+
+msgid "Override speed limit with +"
+msgstr "+ 버튼으로 제한 속도 무시"
+
+msgid "Third source"
+msgstr "세 번째 출처"
+
+msgid "Optional source. Select Off to disable."
+msgstr "선택 사항입니다. 사용하지 않으려면 꺼짐을 선택하세요."
+
+msgid "{}–{} km/h offset"
+msgstr "{}–{} km/h 보정값"
+
+msgid "Ranges show whole-number posted limits. Unsafe reductions use the unadjusted limit"
+msgstr "구간은 표지판의 정수 제한 속도 기준입니다. 안전하지 않은 감속 보정에는 보정 전 제한 속도를 사용합니다"
+
+msgid "Require Cruise for Automatic Lane Changes"
+msgstr "자동 차선 변경 시 크루즈 필요"
+
+msgid "Requires factory cruise or openpilot speed control to be engaged for a nudgeless start. With cruise off, a wheel nudge still works. Engage cruise before signaling."
+msgstr "핸들을 밀지 않고 자동으로 시작하려면 순정 크루즈나 오픈파일럿 속도 제어가 켜져 있어야 합니다. 크루즈가 꺼져 있어도 핸들을 살짝 밀면 차선 변경이 됩니다. 깜빡이를 켜기 전에 크루즈를 켜세요."
+
+msgid "Low-Speed Cruise Start"
+msgstr "저속 크루즈 시작"
+
+msgid "Personalities set to Use global preset follow this choice; explicit overrides stay unchanged."
+msgstr "'전역 프리셋 사용'으로 설정된 성향은 이 선택을 따릅니다. 개별로 지정한 값은 바뀌지 않습니다."
+
+msgid "Comfort/Normal/Sport (m/s²): global 0.6/1.2/2.4; explicit personality 0.5/1.0/2.0. Use global preset inherits global values. These separate scales preserve existing tuning. StarPilot Default keeps native cruise braking. Lead and stop braking retain priority."
+msgstr "승차감/보통/스포츠 (m/s²): 전역 0.6/1.2/2.4, 성향별 지정 0.5/1.0/2.0. '전역 프리셋 사용'은 전역 값을 따릅니다. 기존 튜닝을 유지하려고 두 기준을 따로 둡니다. StarPilot 기본값은 순정 크루즈 제동을 유지합니다. 선행 차량 제동과 정지 제동이 항상 우선합니다."
+
+msgid "Extra stopped-lead distance"
+msgstr "정지 선행 차량 추가 거리"
+
+msgid "Adds space behind slow or stopped leads with the StarPilot planner; zero keeps the normal gap."
+msgstr "StarPilot 플래너 사용 시 느리거나 정지한 선행 차량 뒤에 간격을 더 둡니다. 0이면 기본 간격입니다."
+
+msgid "Aggressive Personality"
+msgstr "공격적 성향"
+
+msgid "Standard Personality"
+msgstr "표준 성향"
+
+msgid "Relaxed Personality"
+msgstr "편안한 성향"
+
+msgid "Traffic Personality"
+msgstr "정체 성향"
+
+msgid "Acceleration"
+msgstr "가속"
+
+msgid "Following"
+msgstr "차간 유지"
+
+msgid "Use global preset"
+msgstr "전역 프리셋 사용"
+
+msgid "Limits acceleration by speed. Comfort is gentler; Sport and Sport+ allow stronger acceleration. Use global preset follows the global choice. An explicit choice overrides it; StarPilot Default keeps vehicle behavior."
+msgstr "속도별로 가속을 제한합니다. 승차감은 더 부드럽고, 스포츠와 Sport+는 더 강한 가속을 허용합니다. '전역 프리셋 사용'은 전역 선택을 따르고, 개별 선택은 이를 대체합니다. StarPilot 기본값은 차량 기본 동작을 유지합니다."
+
+msgid "Choose the steering controller for your next drive. StarPilot's torque controller can provide higher low-speed steering accuracy, but may require additional tuning. Join the StarPilot Discord and open a tuning request: https://firestar.link/discord"
+msgstr "다음 주행에 사용할 조향 컨트롤러를 선택합니다. StarPilot 토크 컨트롤러는 저속 조향 정확도가 더 높을 수 있지만 추가 튜닝이 필요할 수 있습니다. StarPilot 디스코드에서 튜닝 요청을 여세요: https://firestar.link/discord"
+
+msgid "Automatic Turn Initiation"
+msgstr "자동 회전 시작"
+
+msgid "Allows the model to anticipate a signaled intersection turn. Off waits for driver initiation for Turn Assist."
+msgstr "깜빡이를 켠 교차로 회전을 모델이 미리 예측하게 합니다. 끄면 회전 보조가 운전자의 조작을 기다립니다."
+
+msgid "Highway Smoothing"
+msgstr "고속도로 조향 평활화"
+
+msgid "Reduces small steering corrections on highways above about 40 mph. 0% is off; higher values add more smoothing."
+msgstr "약 64 km/h(40 mph) 이상 고속도로에서 작은 조향 보정을 줄입니다. 0%는 꺼짐이며, 값이 높을수록 더 부드러워집니다."
+
+msgid "Friction — Reset to Default"
+msgstr "마찰 — 기본값으로 초기화"
+
+msgid "Actuator delay"
+msgstr "액추에이터 지연"
+
+msgid "Automatic delay. Shown value is the vehicle default."
+msgstr "자동 지연입니다. 표시된 값은 차량 기본값입니다."
+
+msgid "Higher values respond more strongly. First manual activation requires a driving-process restart."
+msgstr "값이 높을수록 더 강하게 반응합니다. 처음 수동으로 켤 때는 주행 프로세스를 다시 시작해야 합니다."
+
+msgid "Actuator Delay"
+msgstr "액추에이터 지연"
+
+msgid "Automatic. Changes apply next drive."
+msgstr "자동입니다. 변경 사항은 다음 주행부터 적용됩니다."
+
+msgid "Maximum Acceleration"
+msgstr "최대 가속도"
+
+msgid "Start Acceleration"
+msgstr "출발 가속도"
+
+msgid "Stop Acceleration"
+msgstr "정지 가속도"
+
+msgid "Stopping Rate"
+msgstr "정지 감속률"
+
+msgid "Start Speed"
+msgstr "출발 속도"
+
+msgid "Stop Speed"
+msgstr "정지 속도"
+
+msgid "Parked only. Saved for the next drive; zero restores this stage's original baseline. Only changed settings are locked; the other settings continue Auto Learn."
+msgstr "주차 중에만 바꿀 수 있습니다. 다음 주행에 적용되며, 0이면 이 단계의 원래 기준값으로 돌아갑니다. 바꾼 설정만 고정되고 나머지는 자동 학습을 계속합니다."
+
+msgid "Adopt speed limit"
+msgstr "제한 속도 적용"
+
+msgid "Cycle personality"
+msgstr "주행 성향 순환"
+
+msgid "Force coast"
+msgstr "관성 주행 강제"
+
+msgid "Experimental override"
+msgstr "실험 모드 전환"
+
+msgid "Traffic mode"
+msgstr "정체 모드"
+
+msgid "Pulse and glide"
+msgstr "가속 및 관성 주행"
+
+msgid "Driving Mode"
+msgstr "주행 모드"
+
+msgid "Automatic conditions"
+msgstr "자동 전환 조건"
