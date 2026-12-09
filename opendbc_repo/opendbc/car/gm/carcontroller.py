@@ -159,6 +159,14 @@ def fixed_stopping_brake(long_active: bool, near_stop: bool, stopping: bool, res
   return int(min(-100.0 * stop_accel, max_brake))
 
 
+# Local Bolt patch (2026-12-09): steady paddle-on data from 4 drives (~70 s) fits aEgo = K0 + K1 * pedal per speed
+# (rms ~0.2). The stock paddle branch sent ~0 pedal for a -0.75 request, i.e. full regen (-2.3..-2.7 m/s^2).
+# No data above ~54 km/h yet: the last point is held.
+BOLT_PADDLE_FIT_BP = [4.5, 7.5, 10.5, 13.5]
+BOLT_PADDLE_FIT_K0 = [-2.32, -2.72, -2.99, -2.70]
+BOLT_PADDLE_FIT_K1 = [8.44, 10.14, 11.46, 9.53]
+
+
 def bolt_pedal_fraction(accel: float, speed: float, paddle_pressed: bool, *, cruise_trim: bool = False) -> float:
   """Frozen speed-shaped pedal calibration; physical response still needs vehicle evidence.
 
@@ -181,8 +189,13 @@ def bolt_pedal_fraction(accel: float, speed: float, paddle_pressed: bool, *, cru
   accel = deadbanded
   scale = np.interp(abs(accel), [0.0, 0.35, 0.8, 1.5, 2.5],
                     [0.58, 0.68, 0.82, 0.93, 1.0] if accel >= 0 else [0.44, 0.54, 0.70, 0.89, 1.0])
-  command = float(np.clip(offset + accel * scale * accel_gain / max(gain, 1e-3) if paddle_pressed else
-                          offset + accel * scale * accel_gain, 0.0, 1.0))
+  if paddle_pressed and cruise_trim:
+    k0 = float(np.interp(speed, BOLT_PADDLE_FIT_BP, BOLT_PADDLE_FIT_K0))
+    k1 = float(np.interp(speed, BOLT_PADDLE_FIT_BP, BOLT_PADDLE_FIT_K1))
+    command = float(np.clip((accel - k0) / k1, 0.0, 1.0))
+  else:
+    command = float(np.clip(offset + accel * scale * accel_gain / max(gain, 1e-3) if paddle_pressed else
+                            offset + accel * scale * accel_gain, 0.0, 1.0))
   ceiling = np.interp(speed, [0.0, 1.0, 2.5, 4.5, 6.0, 8.0, 12.0], [0.20, 0.235, 0.29, 0.365, 0.52, 0.78, 1.0])
   return float(min(command, ceiling))
 
@@ -196,6 +209,19 @@ def bolt_pedal_slew(target: float, steady: float, accel: float, speed: float) ->
     rise += np.interp(speed, [0.0, 4.0, 12.0, 25.0], [0.006, 0.005, 0.003, 0.002])
   fall = np.interp(speed, [0.0, 3.0, 8.0, 20.0], [0.008, 0.014, 0.026, 0.045]) + 0.015 * urgency
   return float(np.clip(target, steady - fall, steady + rise))
+
+
+# Local patch: start the no-ACC Bolt pedal ramp from just below break-away instead of 0 after a stop.
+# Logs show 0.14-0.16 does not move the car at standstill; motion begins near 0.17-0.20.
+BOLT_LAUNCH_PREFILL = 0.12
+
+
+def bolt_launch_prefill(steady: float, target: float, accel: float, speed: float, stopping: bool, driver: bool) -> float:
+  if stopping or driver or not (math.isfinite(accel) and math.isfinite(speed) and math.isfinite(target)):
+    return steady
+  if speed >= 0.25 or accel <= 0.05:
+    return steady
+  return max(steady, min(BOLT_LAUNCH_PREFILL, target))
 
 
 def bolt_acc_pedal_friction_brake(accel: float, speed: float, stopping: bool, low_speed_active: bool,
@@ -913,6 +939,10 @@ class CarController(CarControllerBase):
           target = bolt_pedal_fraction(actuators.accel, CS.out.vEgo, paddle_pressed,
                                        cruise_trim=self.CP.carFingerprint in NO_ACC_BOLT_CAR)
           if self.pedal_active_last and not (paddle_switched and CS.out.vEgo > 1.0):
+            if self.CP.carFingerprint in NO_ACC_BOLT_CAR:
+              self.pedal_steady = bolt_launch_prefill(self.pedal_steady, target, actuators.accel, CS.out.vEgo,
+                                                      actuators.longControlState == LongCtrlState.stopping,
+                                                      CS.out.brakePressed or CS.out.gasPressed)
             self.pedal_steady = bolt_pedal_slew(target, self.pedal_steady, actuators.accel, CS.out.vEgo)
           else:
             self.pedal_steady = target
