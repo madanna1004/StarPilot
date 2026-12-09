@@ -8,6 +8,9 @@ import numpy as np
 import openpilot.cereal.messaging as messaging
 from opendbc.car.interfaces import ACCEL_MIN, ACCEL_MAX
 from openpilot.starpilot.longitudinal.lead_takeoff_preferences import MAX_ACCEL as TAKEOFF_ACCEL_MAX
+# Local Bolt patch (2026-12-07): Faster Takeoffs keeps its early departure from a stop, but never
+# raises the acceleration ceiling above the normal limits (1.6 m/s^2 from standstill).
+TAKEOFF_ACCEL_MAX = ACCEL_MAX
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
@@ -21,7 +24,9 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDX
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
+from openpilot.starpilot.longitudinal import bolt_diag  # BOLT_DIAG: logging only
 from openpilot.starpilot.navigation.intent import NAVIGATION_BRAKE_MAGNITUDE, cruise_ceiling as navigation_ceiling
+NAVIGATION_SPEED_CONTROL = False  # local: navigation is display only on this car
 from openpilot.starpilot.car.tesla.preap_adaptive import startup_owner as preap_adaptive_owner
 from openpilot.starpilot.longitudinal.vehicle_policy import forecast_should_stop, planner_cost_owner, far_follow_owner
 from openpilot.starpilot.longitudinal.cruise_ceiling import CruiseCeiling, CurveCeiling, select_cruise_ceiling, select_curve_ceiling
@@ -63,11 +68,36 @@ NDA_PLAN_INPUT = 'naviData'  # optional input: present only while the NDA navi s
 _A_TOTAL_MAX_V = [1.7, 3.2]
 _A_TOTAL_MAX_BP = [20., 40.]
 _TAKEOFF_TOTAL_BP = [0., 5., 10., 20., 40.]
-_TAKEOFF_TOTAL_MAX = [3.5, 3.5, 3.5, 1.7, 3.2]
+_TAKEOFF_TOTAL_MAX = [1.7, 1.7, 1.7, 1.7, 3.2]  # local: same as _A_TOTAL_MAX_V (stock 3.5 below 10 m/s)
+
+# Local Bolt patch (2026-12-08): the pedal overshoots aTarget by ~0.3-0.5 m/s^2 at 5-25 km/h, so cap the
+# final planned acceleration at low speed for every source (cruise, lead, e2e). Braking is untouched.
+LAUNCH_ACCEL_CAP_BP = [0., 5., 10.]
+LAUNCH_ACCEL_CAP_V = [1.3, 1.3, 2.0]
+
+def launch_accel_cap(v_ego):
+  return float(np.interp(v_ego, LAUNCH_ACCEL_CAP_BP, LAUNCH_ACCEL_CAP_V))
+
+# Local Bolt patch (2026-12-09): no speeding up through a turn. On two right turns the lead was lost and
+# openpilot accelerated (aT 1.1-1.3, up to 23 km/h) with the blinker on and the wheel at 80-160 deg.
+# Wheel >= 45 deg -> 0.5 at <=10 km/h, 0 at >=20 km/h, blended in from 20 deg. Acceleration only; braking is untouched.
+# The blinker-only rule (0.5 below 30 km/h) was removed the same evening: it slowed stop-and-go creeping with a
+# blinker on. `blinker` is kept in the signature but ignored.
+TURN_ANGLE_BP = [20., 45.]
+TURN_SPEED_BP = [10. / 3.6, 20. / 3.6]
+TURN_SPEED_ACCEL_V = [0.5, 0.0]
+
+def turn_accel_cap(v_ego, steer_angle_deg, blinker, normal_cap):
+  cap = normal_cap
+  angle = abs(steer_angle_deg)
+  if math.isfinite(angle) and angle > TURN_ANGLE_BP[0]:
+    turn_cap = float(np.interp(v_ego, TURN_SPEED_BP, TURN_SPEED_ACCEL_V))
+    cap = min(cap, float(np.interp(angle, TURN_ANGLE_BP, [normal_cap, turn_cap])))
+  return min(normal_cap, max(cap, 0.0))
 
 def get_max_accel(v_ego, faster_takeoffs=False):
   max_accel = np.interp(v_ego, A_CRUISE_MAX_BP, A_CRUISE_MAX_VALS)
-  return np.interp(v_ego, [5., 10.], [TAKEOFF_ACCEL_MAX, max_accel]) if faster_takeoffs else max_accel
+  return max_accel  # local: stock raised this to 3.5 below 5 m/s with faster_takeoffs
 
 def get_coast_accel(pitch):
   return np.sin(pitch) * -5.65 - 0.3  # fitted from data using xx/projects/allow_throttle/compute_coast_accel.py
@@ -98,7 +128,9 @@ def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, 
 
   cruise_min = max(ACCEL_MIN, -profile.cruise_brake_magnitude) if profile is not None else max(ACCEL_MIN, base_brake_floor)
   speed_error = v_cruise - v_ego
-  if not e2e and not faster_takeoffs and v_ego >= MIN_ALLOW_THROTTLE_SPEED and speed_error > 0.:
+  # Local Bolt patch (2026-12-07): soften the approach to the set speed with Faster Takeoffs too
+  # (stock skipped this when faster_takeoffs, at every speed).
+  if not e2e and v_ego >= MIN_ALLOW_THROTTLE_SPEED and speed_error > 0.:
     speed_error /= CRUISE_ACCEL_RESPONSE_TIME
   elif ease_slc_braking and speed_error < 0.:
     speed_error /= CRUISE_ACCEL_RESPONSE_TIME  # correct an SLC overshoot as gradually as an approach
@@ -259,6 +291,7 @@ class LongitudinalPlanner:
     follow = approach_follow if approach_follow is not None else gap_follow
     selected_follow = follow if follow is not None else base_follow
     self.force_stop_plan = force_stop_provider(selected_follow) if force_stop_provider is not None else StopPlan()
+    _diag_raw_stop_plan = self.force_stop_plan  # BOLT_DIAG
     if (reset_state or not profile_eligible or self.force_stop_plan.model_ns != getattr(sm, 'logMonoTime', {}).get('modelV2') or
         sm['carState'].gasPressed or sm['carState'].brakePressed or sm['controlsState'].forceDecel):
       self.force_stop_plan = StopPlan()
@@ -330,7 +363,9 @@ class LongitudinalPlanner:
     self.last_curve_ceiling_applied = False
     if curve.effective_mps is not None:
       v_cruise = curve.effective_mps
-    navigation_target = navigation_ceiling(sm, self.CP, sample_now_ns, v_cruise) if profile_eligible else None
+    # Display-only navigation (local change): route guidance never lowers the cruise speed.
+    navigation_target = (navigation_ceiling(sm, self.CP, sample_now_ns, v_cruise)
+                         if profile_eligible and NAVIGATION_SPEED_CONTROL else None)
     if navigation_target is not None:
       v_cruise = min(v_cruise, navigation_target)
     self.last_nda_limit_kph = nda_limit_kph if nda_limit_kph is not None else 0.0
@@ -509,8 +544,15 @@ class LongitudinalPlanner:
         acceleration_max=takeoff_max, mpc_accel=output_a_target_mpc, follow_seconds=float(self.mpc.params[0, 4]),
         blocked=bool(experimental_speed_nudge is not True or reset_state or self.fcw or not self.allow_throttle or traffic_mode is not False or
                      self.mpc.solution_status != 0))
+      _diag_stop_in = self.output_should_stop  # BOLT_DIAG
       output_a_target, self.output_should_stop = self.lead_takeoff.step(
         True, takeoff_frame, output_a_target, self.output_should_stop)
+      bolt_diag.takeoff(sm, sample_now_ns, frame=takeoff_frame, raw_plan=_diag_raw_stop_plan,  # BOLT_DIAG
+                        plan=self.force_stop_plan, stop_in=_diag_stop_in, stop_out=self.output_should_stop,
+                        target=output_a_target, nudge=experimental_speed_nudge, reset=reset_state, fcw=self.fcw,
+                        allow_throttle=self.allow_throttle, traffic_mode=traffic_mode,
+                        solution=self.mpc.solution_status, profile_eligible=profile_eligible,
+                        takeoff_state=self.lead_takeoff)
     else:
       self.lead_takeoff.reset()
     if self.vehicle_far_follow is not None:
@@ -530,7 +572,9 @@ class LongitudinalPlanner:
       output_a_target, self.output_should_stop = self.ford_stop_approach.sample(
         sm, now_ns=sample_now_ns, drive_id=drive_id, target=float(output_a_target),
         stopping=self.output_should_stop, accel_min=ACCEL_MIN, active=profile_eligible and not reset_state)
-    self.output_a_target = np.clip(output_a_target, ACCEL_MIN, accel_ceiling)
+    normal_cap = min(accel_ceiling, launch_accel_cap(v_ego))
+    self.output_a_target = np.clip(output_a_target, ACCEL_MIN, turn_accel_cap(
+      v_ego, steer_angle_without_offset, bool(sm['carState'].leftBlinker or sm['carState'].rightBlinker), normal_cap))
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
 
