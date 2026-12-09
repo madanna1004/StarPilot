@@ -218,7 +218,8 @@ class MapboxRouteEngine:
       self.budget.spend(enforce=False)  # upstream routing: counted for Setup, never refused
     url = ('https://api.mapbox.com/directions/v5/mapbox/driving-traffic/' +
            f'{position[0]},{position[1]};{destination["longitude"]},{destination["latitude"]}')
-    params = {'access_token': token, 'geometries': 'geojson', 'steps': 'true', 'overview': 'full', 'banner_instructions': 'true', 'alternatives': 'true'}
+    params = {'access_token': token, 'geometries': 'geojson', 'steps': 'true', 'overview': 'full', 'banner_instructions': 'true', 'alternatives': 'true',
+            'language': 'ko'}  # Korean turn-by-turn text
     if exclusions:
       params['exclude'] = ','.join(exclusions)
     if bearing is not None:
