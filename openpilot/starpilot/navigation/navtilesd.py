@@ -448,8 +448,17 @@ def _map_enabled() -> bool:
   from openpilot.starpilot.navigation.offline_roads import read_json
   document = read_json(Path(DOCUMENT_PATH), 1 << 16)
   try:
-    return bool(document["widgets"]["nav_map"]["enabled"])
+    if bool(document["widgets"]["nav_map"]["enabled"]):
+      return True
   except (TypeError, KeyError):
+    pass
+  # Local Bolt patch (2026-12-09): the comma-screen (large layout) map widget needs tiles around the car too;
+  # stock only checked the Android Auto layout, so the native map stayed empty without a route.
+  try:
+    from openpilot.common.params import Params
+    from openpilot.starpilot.ui.onroad_customization import read_customization
+    return bool(read_customization(Params())["layouts"]["large"]["nav_map"]["enabled"])
+  except Exception:
     return False
 
 
