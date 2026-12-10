@@ -9,6 +9,13 @@ from openpilot.starpilot.ui.onroad_torque_draw import TorqueBarPainter
 from openpilot.starpilot.ui.onroad_torque_geometry import CAP_RADIUS, LARGE_CAP_RADIUS
 
 
+# Local 2026-12-10: the large bar is narrower than the gap between the HUD card (ends x=525) and the navigation
+# card (starts x=1362), centred in it, so the see-through cards have nothing behind their text. Saved x/y still shift it.
+LARGE_FIT_SCALE = 0.66
+LARGE_FIT_DOWN = 25.0  # lower, so full torque stays clear of the lanes drawn above it
+LARGE_FIT_CENTER_X = 903.0  # 943 on screen with the saved placement, which adds 40
+
+
 class TorqueBarWidget:
   def __init__(self):
     self._torque_filter = FirstOrderFilter(0.0, 0.1, 1 / 60)
@@ -39,7 +46,20 @@ class TorqueBarWidget:
     if not enabled:
       return
     cap_radius = LARGE_CAP_RADIUS if screen_width == 2160 else CAP_RADIUS
-    self._painter.render(rect, torque, alpha, screen_width, cap_radius, widget_offset(state.customization, profile, 'torque_bar'))
+    dx, dy = widget_offset(state.customization, profile, 'torque_bar')
+    if screen_width != 2160:
+      self._painter.render(rect, torque, alpha, screen_width, cap_radius, (dx, dy))
+      return
+    # The painter centres the arc at the content middle + 8 and hangs it from the content bottom.
+    center, bottom = rect.x + rect.width / 2 + 8, rect.y + rect.height
+    rl.rl_push_matrix()
+    try:
+      rl.rl_translatef(LARGE_FIT_CENTER_X + dx, bottom + dy + LARGE_FIT_DOWN, 0)
+      rl.rl_scalef(LARGE_FIT_SCALE, LARGE_FIT_SCALE, 1)
+      rl.rl_translatef(-center, -bottom, 0)
+      self._painter.render(rect, torque, alpha, screen_width, cap_radius)
+    finally:
+      rl.rl_pop_matrix()
 
   def close(self) -> None:
     self._painter.close()
