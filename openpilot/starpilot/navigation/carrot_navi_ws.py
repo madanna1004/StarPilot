@@ -1,0 +1,490 @@
+"""Turn-by-turn guidance from Carrot's patched navigation apps (WebSocket v2, e.g. "CarrotNM" Naver Map), display only.
+
+Protocol: ajouatom/openpilot (carrot-wip, MIT) selfdrive/carrot/carrot_navi_api.md and carrot_navi.py.
+- Discovery: this device broadcasts {"ip": <device ip>, "navi_debug": 0} on UDP 7705 every second.
+- The app connects to ws://<ip>:7714/api/navi/ws/v2/control/<app_version>, sends requirements_query listing its catalog;
+  we answer with a subscription_manifest that echoes that catalog and enables only a few JSON items.
+- The app then opens ws://<ip>:7714/api/navi/ws/v2/json/<session>/<name> per enabled item and sends item_update frames.
+
+Display only: nothing here changes how the car drives. Only JSON items are enabled (the app requires all of them;
+only guidance/route/status/vehicle/speed are kept); image and map-video streams stay disabled and their paths refused;
+no command, time-sync or keyframe request is ever sent to the app, and
+nothing received is executed. Output: the same STATE_FILE the onroad card reads (onroad_carrot_navi.py).
+"""
+import asyncio
+import json
+import math
+import os
+import re
+import secrets
+import signal
+import socket
+import time
+
+from aiohttp import WSMsgType, web
+
+from openpilot.starpilot.navigation.carrot_bridge import (MAX_DISTANCE_M, MAX_SECONDS, STATE_FILE, TURN_TYPES, _int, _text,
+                                                          local_addresses, write_state)
+
+PORT = 7714
+DISCOVERY_PORT = 7705
+PROTOCOL_VERSION = 2
+USED_JSON = ("guidance_current", "guidance_next", "route", "navigation_status", "vehicle", "speed")  # what the cards read
+# TMAP SDI types that are speed enforcement (CarrotPilot carrot_serv.py: signal/fixed/section/mobile/box/rear cameras).
+# Others (speed bumps 22, school zones, CCTV, ...) are not shown as a camera limit.
+CAMERA_SDI_TYPES = frozenset((0, 1, 2, 3, 4, 7, 8, 75, 76))
+SECTION_SDI_TYPES = frozenset((2, 3, 4))
+MAX_CATALOG = 64
+MAX_CONTROL_BYTES = 256 * 1024
+MAX_JSON_BYTES = 256 * 1024
+MAX_SOCKETS = 16
+REFRESH_S = 1.0      # rewrite the state file this often so the card stays up while values don't change
+ITEM_TIMEOUT_S = 10.0  # ...but only while an item arrived this recently
+UNMAPPED = ("notification", "straight")  # unknown turn codes still show their text, with a straight arrow
+
+
+def _params(kind: str, name: str, offered: dict) -> dict:
+  """Manifest parameters; the values Carrot's own receiver uses, so the app's sanitizer accepts them."""
+  if kind == "json":
+    modes = ((offered.get("supported_params") or {}).get("delivery_mode") or []) if isinstance(offered, dict) else []
+    mode = "on_change_with_heartbeat" if "on_change_with_heartbeat" in modes else "on_change"
+    return {"delivery_mode": mode, "interval_ms": 1000, "stale_timeout_ms": 10000}
+  if kind == "image":
+    params = {"format": "png", "max_fps": 5, "stale_timeout_ms": 15000}
+    if name.startswith("crossroad_"):
+      params["theme"] = "auto"
+    return params
+  return {"composition": "map_route_vehicle", "width": 960, "height": 540, "dpi": 360, "fps": 5, "jpeg_quality": 75,
+          "codec": "jpeg", "h264_bitrate_kbps": 1000, "h264_keyframe_interval_sec": 2, "camera_mode": "app_sync",
+          "map_theme": "auto", "map_type": "normal", "zoom": 11.0, "tilt": 50.0, "bearing": 0.0,
+          "follow_vehicle_bearing": True, "fov": 40.0, "screen_center_y_ratio": 0.8, "follow_vehicle": True,
+          "center_latitude": None, "center_longitude": None, "stale_timeout_ms": 5000}
+
+
+def _wanted(kind: str, name: str) -> bool:
+  # The patched Naver app drops the control connection ("missing required streams") unless every JSON item is
+  # enabled (verified live 2026-12-04). JSON is small; images and the map video stay off.
+  return kind == "json"
+
+
+def build_manifest(requirements: dict, session_id: str, revision: int) -> dict:
+  """Echo the app's own catalog (every entry once, as the protocol requires) with only the JSON items enabled."""
+  if not isinstance(requirements, dict) or requirements.get("type") != "requirements_query" or \
+     requirements.get("protocol_version") != PROTOCOL_VERSION:
+    raise ValueError("not a v2 requirements_query")
+  offered = requirements.get("streams")
+  if not isinstance(offered, list) or not 1 <= len(offered) <= MAX_CATALOG:
+    raise ValueError("bad catalog")
+  streams, seen = [], set()
+  for handle, entry in enumerate(offered, start=1):
+    if not isinstance(entry, dict) or not isinstance(entry.get("kind"), str) or not isinstance(entry.get("name"), str):
+      raise ValueError("bad catalog entry")
+    key = (entry["kind"], entry["name"])
+    if key in seen:
+      raise ValueError("duplicate catalog entry")
+    seen.add(key)
+    schema = entry.get("schema_version", 1)
+    streams.append({"kind": key[0], "name": key[1], "schema_version": schema if isinstance(schema, int) else 1,
+                    "stream_handle": handle, "enabled": _wanted(*key),
+                    "params": _params(key[0], key[1], entry)})
+  return {"type": "subscription_manifest", "protocol_version": PROTOCOL_VERSION, "session_id": session_id,
+          "revision": revision, "metrics_enabled": False, "limit_adjustments": [], "streams": streams}
+
+
+def _guide(value) -> dict | None:
+  return value if isinstance(value, dict) else None
+
+
+def speed_info(value) -> dict:
+  """Road limit and the nearest speed enforcement from the app's 'speed' item, display only (never used to drive).
+
+  {"road_limit_kph", "cam_type", "cam_limit_kph", "cam_distance_m", "cam_section"}; absent keys mean none.
+  A running section wins (its limit and remaining distance), then sdi, then sdi_secondary, as CarrotPilot does."""
+  if not isinstance(value, dict):
+    return {}
+  out = {}
+  road = _int(value.get("road_limit_kph"), 0, 0, 200)
+  if 10 <= road <= 200:
+    out["road_limit_kph"] = road
+  section = value.get("section")
+  if isinstance(section, dict) and section.get("active") is True and not section.get("suspended") and \
+     not section.get("off_route"):
+    limit = _int(section.get("speed_limit_kph"), 0, 0, 200)
+    if limit > 0:
+      out.update(cam_type=4, cam_limit_kph=limit, cam_section=True,
+                 cam_distance_m=_int(section.get("remaining_distance_m"), 0, 0, MAX_DISTANCE_M))
+      return out
+  for key in ("sdi", "sdi_secondary"):
+    sdi = value.get(key)
+    if not isinstance(sdi, dict):
+      continue
+    kind = _int(sdi.get("type"), -1, -1, 1000)
+    limit = _int(sdi.get("speed_limit_kph"), 0, 0, 200)
+    if kind not in CAMERA_SDI_TYPES or limit <= 0:
+      continue
+    block = _int(sdi.get("block_type"), -1, -1, 100)
+    block_dist = _int(sdi.get("block_distance_m"), 0, 0, MAX_DISTANCE_M)
+    in_block = block in (2, 3) and block_dist > 0
+    out.update(cam_type=kind, cam_limit_kph=limit, cam_section=kind in SECTION_SDI_TYPES or in_block,
+               cam_distance_m=block_dist if in_block else _int(sdi.get("distance_m"), 0, 0, MAX_DISTANCE_M))
+    break
+  return out
+
+
+def compose(items: dict) -> dict:
+  """The card's state from the latest item values (same keys as carrot_bridge.parse_guidance, plus raw values)."""
+  status = items.get("navigation_status") if isinstance(items.get("navigation_status"), dict) else {}
+  cur, nxt = _guide(items.get("guidance_current")), _guide(items.get("guidance_next"))
+  route = items.get("route") if isinstance(items.get("route"), dict) else {}
+  vehicle = items.get("vehicle") if isinstance(items.get("vehicle"), dict) else {}
+  if status.get("guidance_active") is False or status.get("off_route") is True or status.get("mode") in ("idle", "off_route"):
+    cur = nxt = None
+  code = _int(cur.get("turn_type"), -1, -1, 100_000) if cur else -1
+  kind, modifier = TURN_TYPES.get(code, UNMAPPED) if cur else ("", "")
+  dist = _int(cur.get("distance_m"), 0, 0, MAX_DISTANCE_M) if cur else 0
+  next_code = _int(nxt.get("turn_type"), -1, -1, 100_000) if nxt else -1
+  next_kind, next_modifier = TURN_TYPES.get(next_code, UNMAPPED) if nxt and next_code >= 0 else ("", "")
+  next_raw = _int(nxt.get("distance_m"), 0, 0, MAX_DISTANCE_M) if nxt else 0
+  # Carrot does not document whether the next point's distance counts from the car or from the current point:
+  # a value beyond the current point is taken as from the car, anything else as following the current point.
+  next_dist = (next_raw if next_raw > dist else dist + next_raw) if next_kind and next_raw > 0 else 0
+  return {
+    "turn_type": code if cur else -1, "maneuver": kind, "modifier": modifier, "distance_m": dist,
+    "text": _text(cur.get("main_text")) if cur else "",
+    "near": _text(cur.get("near_direction")) if cur else "",
+    "far": _text(cur.get("far_direction") or cur.get("mid_direction")) if cur else "",
+    "next_maneuver": next_kind, "next_modifier": next_modifier, "next_distance_m": next_dist,
+    "goal_distance_m": _int(route.get("remain_distance_m"), 0, 0, MAX_DISTANCE_M),
+    "goal_seconds": _int(route.get("remain_time_sec"), 0, 0, MAX_SECONDS),
+    "road": _text((cur or {}).get("road_name") or vehicle.get("road_name")),
+    "raw_next_turn_type": next_code, "raw_next_distance_m": next_raw, "source": "carrot_navi_v2",
+    "speed": speed_info(items.get("speed")),
+  }
+
+
+class CarrotNaviServer:
+  def __init__(self, port=PORT, state_file=STATE_FILE, discovery=True, log=None):
+    self.port, self.state_file, self.discovery = port, state_file, discovery
+    self.log = log or (lambda level, msg: None)
+    self.session_id = None
+    self.revision = 0
+    self.enabled = set()
+    self.offered = {}  # session id -> enabled item names, for the last few manifests sent
+    self.items = {}
+    self.last_item = 0.0
+    self.sockets = 0
+    self.unknown_codes = set()
+    self.logged = set()
+    self.control_opens = 0
+    self.app_version = ""
+    self._runner = None
+    self._tasks = []
+
+  # --- state -----------------------------------------------------------------------------------------------
+  def _log_once(self, key: str, level: str, msg: str) -> None:
+    if key not in self.logged and len(self.logged) < 256:
+      self.logged.add(key)
+      self.log(level, msg)
+
+  def _activate(self, session: str) -> None:
+    self.session_id, self.enabled, self.items = session, self.offered[session], {}
+
+  def _write(self) -> None:
+    state = compose(self.items)
+    for code in (state["turn_type"], state["raw_next_turn_type"]):
+      if code >= 0 and code not in TURN_TYPES and code not in self.unknown_codes and len(self.unknown_codes) < 64:
+        self.unknown_codes.add(code)
+        self.log("warning", f"carrot_navi: unmapped turn_type {code} (shown as straight)")
+    write_state(state, time.monotonic(), self.state_file)
+
+  # --- DIST_DIAG (2026-12-09, logging only): app guidance distance vs the car's own odometry/GPS ---------------
+  # One "carrot_navi_dist {json}" swaglog line per 0.5 s (and at every new maneuver) with time.monotonic(),
+  # which is the same clock as logMonoTime. Only numbers are kept; anything that looks like a position is dropped.
+  _DIST_PRIVATE = re.compile(r"lat|lon|lng|coord|pos|addr|^x$|^y$|_x$|_y$", re.IGNORECASE)
+
+  def _numbers(self, value, prefix: str, out: dict) -> None:
+    if not isinstance(value, dict):
+      return
+    for key, v in value.items():
+      if len(out) >= 24 or self._DIST_PRIVATE.search(str(key)):
+        continue
+      if isinstance(v, bool) or isinstance(v, (int, float)) and math.isfinite(v):
+        out[prefix + str(key)] = v
+      elif isinstance(v, dict) and not prefix:
+        self._numbers(v, f"{key}.", out)
+
+  def _dist_log(self, name: str) -> None:
+    try:
+      if name not in ("guidance_current", "vehicle"):
+        return
+      now = time.monotonic()
+      if name == "vehicle" and not getattr(self, "_dist_keys_logged", False) and isinstance(self.items.get("vehicle"), dict):
+        self._dist_keys_logged = True
+        keys = sorted(str(k) for k in self.items["vehicle"])
+        self.log("info", "carrot_navi_dist_keys " + json.dumps(keys[:60], ensure_ascii=False))
+      cur = _guide(self.items.get("guidance_current"))
+      sig = (_int(cur.get("turn_type"), -1, -1, 100_000), _text(cur.get("main_text"))) if cur else None
+      new_point = sig != getattr(self, "_dist_sig", None)
+      if not new_point and now - getattr(self, "_dist_last", 0.0) < 0.5:
+        return
+      self._dist_sig, self._dist_last = sig, now
+      route = self.items.get("route") if isinstance(self.items.get("route"), dict) else {}
+      fields = {"mono": round(now, 3), "src": name, "new": new_point,
+                "dist": _int(cur.get("distance_m"), -1, -1, MAX_DISTANCE_M) if cur else -1,
+                "turn": sig[0] if sig else -1,
+                "goal": _int(route.get("remain_distance_m"), -1, -1, MAX_DISTANCE_M)}
+      guide = {}
+      self._numbers(self.items.get("guidance_current"), "", guide)
+      fields["g"] = {k: v for k, v in guide.items() if k not in ("distance_m", "turn_type")}
+      vehicle = {}
+      self._numbers(self.items.get("vehicle"), "", vehicle)
+      fields["v"] = vehicle
+      self.log("info", "carrot_navi_dist " + json.dumps(fields, separators=(",", ":")))
+    except Exception:
+      pass
+
+  # --- LANE_DIAG (2026-12-10, logging only): the app's lane codes are undocumented; learn them from real drives -----
+  # One "carrot_navi_lane {json}" swaglog line when the lanes change (at most 2 per second), numbers only.
+  _LANE_KEYS = ("count", "distance_m", "visible", "lane_play", "current_lane", "turn_code", "turn_info", "etc_info", "available",
+                "guide_line_color", "road_category")
+
+  def _lane_values(self, value) -> dict:
+    out = {}
+    for key in self._LANE_KEYS:
+      v = value.get(key) if isinstance(value, dict) else None
+      if isinstance(v, (bool, int)):
+        out[key] = v
+      elif isinstance(v, list):
+        out[key] = [x if isinstance(x, (bool, int)) else str(type(x).__name__) for x in v[:16]]
+    return out
+
+  def _lane_log(self, name: str, payload: dict) -> None:
+    try:
+      if name not in ("lane_current", "lane_ahead"):
+        return
+      value = payload.get("value") if payload.get("present") is True else None
+      groups = value[:3] if isinstance(value, list) else [value] if isinstance(value, dict) else []
+      lanes = [self._lane_values(g) for g in groups]
+      now = time.monotonic()
+      last_sig, last_at, lines = getattr(self, "_lane_state", {}).get(name, (None, 0.0, 0))
+      sig = json.dumps([{k: v for k, v in g.items() if k != "distance_m"} for g in lanes])
+      if sig == last_sig or now - last_at < 0.5 or lines >= 3000:
+        return
+      self._lane_state = {**getattr(self, "_lane_state", {}), name: (sig, now, lines + 1)}
+      cur = _guide(self.items.get("guidance_current")) or {}
+      self.log("info", "carrot_navi_lane " + json.dumps({"mono": round(now, 3), "src": name, "lanes": lanes,
+               "turn": _int(cur.get("turn_type"), -1, -1, 100_000), "dist": _int(cur.get("distance_m"), -1, -1, MAX_DISTANCE_M)},
+               separators=(",", ":")))
+    except Exception:
+      pass
+
+  async def _refresh(self) -> None:
+    while True:
+      await asyncio.sleep(REFRESH_S)
+      if self.items and time.monotonic() - self.last_item <= ITEM_TIMEOUT_S:
+        self._write()
+
+  async def _announce(self) -> None:
+    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    tx.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    tx.setblocking(False)
+    try:
+      while True:
+        ip, broadcast = local_addresses()
+        if ip and not ip.startswith("127."):
+          try:
+            tx.sendto(json.dumps({"ip": ip, "navi_debug": 0}).encode(), (broadcast, DISCOVERY_PORT))
+          except OSError:
+            pass
+        await asyncio.sleep(1.0)
+    finally:
+      tx.close()
+
+  # --- websockets --------------------------------------------------------------------------------------------
+  async def _open(self, request, max_size):
+    if self.sockets >= MAX_SOCKETS:
+      raise web.HTTPServiceUnavailable()
+    # compress=False as in Carrot's receiver: the app's own WebSocket client does not accept compressed frames
+    ws = web.WebSocketResponse(max_msg_size=max_size, heartbeat=10.0, compress=False)
+    await ws.prepare(request)
+    self.sockets += 1
+    return ws
+
+  async def control(self, request):
+    ws = await self._open(request, MAX_CONTROL_BYTES)
+    self.app_version = _text(request.match_info.get("app_version", ""))
+    self.control_opens += 1
+    if self.control_opens <= 3 or self.control_opens % 100 == 0:
+      self.log("info", f"carrot_navi: control connection #{self.control_opens} from {request.remote} ({self.app_version})")
+    try:
+      async for msg in ws:
+        if msg.type != WSMsgType.TEXT:
+          continue
+        try:
+          payload = json.loads(msg.data)
+        except ValueError:
+          continue
+        kind = payload.get("type") if isinstance(payload, dict) else None
+        if kind != "requirements_query":
+          self._log_once(f"raw:{kind}", "info", f"carrot_navi: control {str(msg.data)[:300]}")
+        if kind == "requirements_query":
+          try:
+            session, revision = secrets.token_hex(8), self.revision + 1
+            manifest = build_manifest(payload, session, revision)
+          except ValueError as e:
+            self.log("warning", f"carrot_navi: rejected catalog from {self.app_version}: {e}")
+            continue
+          self.offered[session] = {f"{s['kind']}:{s['name']}" for s in manifest["streams"] if s["enabled"]}
+          while len(self.offered) > 8:
+            self.offered.pop(next(iter(self.offered)))
+          self.revision = revision
+          self._activate(session)
+          await ws.send_str(json.dumps(manifest))
+        elif kind == "manifest_applied":
+          # the app repeats requirements_query until one manifest is applied: the applied one is the live session
+          if payload.get("session_id") in self.offered and payload.get("session_id") != self.session_id:
+            self._activate(payload["session_id"])
+          self.log("info", f"carrot_navi: app {self.app_version} accepted manifest r{payload.get('revision')}")
+        elif kind in ("manifest_rejected", "protocol_error"):
+          detail = payload.get("error") or payload.get("message") or payload.get("code")
+          self._log_once(f"{kind}:{detail}", "warning", f"carrot_navi: app {kind}: {str(detail)[:200]}")
+        else:
+          self._log_once(f"type:{kind}", "info", f"carrot_navi: app control message {str(kind)[:40]}")
+        # nothing is ever sent back except the manifest
+    finally:
+      self.sockets -= 1
+      self._log_once(f"close:{ws.close_code}", "info", f"carrot_navi: control closed, code {ws.close_code}")
+    return ws
+
+  async def _reject(self, request, kind: str, name: str):
+    """Refuse an item socket the way Carrot's receiver does: accept it, send a protocol_error, close with 1008.
+    A plain HTTP 404 leaves the app retrying a stale session forever instead of sending a new requirements_query."""
+    session = request.match_info["session"]
+    reason = "stale v2 session" if session != self.session_id else "stream not enabled"
+    self._log_once(f"reject:{reason}:{kind}:{name}", "info", f"carrot_navi: refused {kind}:{name} ({reason})")
+    ws = await self._open(request, 4096)
+    try:
+      await ws.send_str(json.dumps({"type": "protocol_error", "protocol_version": PROTOCOL_VERSION,
+                                    "code": f"{kind}_stream_error", "recoverable": True, "message": reason,
+                                    "kind": kind, "name": name}))
+      await ws.close(code=1008, message=b"invalid stream")
+    except (ConnectionError, RuntimeError):
+      pass
+    finally:
+      self.sockets -= 1
+    return ws
+
+  async def sink(self, request):
+    """Image/render streams, only if a manifest enabled them: read and discard."""
+    kind, session, name = request.match_info["kind"], request.match_info["session"], request.match_info["name"]
+    if session != self.session_id or f"{kind}:{name}" not in self.enabled:
+      return await self._reject(request, kind, name)
+    ws = await self._open(request, 8 * 1024 * 1024)
+    try:
+      async for _ in ws:
+        pass
+    finally:
+      self.sockets -= 1
+    return ws
+
+  async def index(self, request):
+    return web.json_response({"name": "Carrot Navi Receiver", "port": self.port, "protocol_version": PROTOCOL_VERSION,
+                              "health": "/health", "ws_control": "/api/navi/ws/v2/control/{version}",
+                              "ws_json": "/api/navi/ws/v2/json/{session_id}/{name}"})
+
+  async def health(self, request):
+    """What Carrot's receiver reports; the app checks it before keeping a control connection."""
+    return web.json_response({
+      "ok": True, "service": "carrot_navi_receiver", "port": self.port, "protocol_version": PROTOCOL_VERSION,
+      "map_theme": "auto", "map_type": "normal", "map_hz": 5, "map_bitrate_kbps": 1000, "screen_center_y_ratio": 0.8,
+      "app_foreground": None, "control_connected": self.sockets > 0, "control_connections": self.sockets,
+      "session_id": self.session_id, "app_version": self.app_version, "manifest_revision": self.revision,
+      "received_count": 0, "session_received_count": 0, "last_received_at_ms": 0, "peer": "-", "error": None})
+
+  async def other(self, request):
+    self._log_once(f"http:{request.method}:{request.path}", "info",
+                   f"carrot_navi: unhandled {request.method} {request.path_qs[:200]} from {request.remote}")
+    raise web.HTTPNotFound()
+
+  async def item(self, request):
+    session, name = request.match_info["session"], request.match_info["name"]
+    if session != self.session_id or f"json:{name}" not in self.enabled:
+      return await self._reject(request, "json", name)
+    ws = await self._open(request, MAX_JSON_BYTES)
+    try:
+      async for msg in ws:
+        if msg.type != WSMsgType.TEXT:
+          continue
+        try:
+          payload = json.loads(msg.data)
+        except ValueError:
+          continue
+        if session != self.session_id:  # a newer manifest replaced this socket's session
+          break
+        if (not isinstance(payload, dict) or payload.get("type") != "item_update" or payload.get("name") != name or
+            payload.get("kind") != "json" or payload.get("session_id") != session):
+          continue
+        self._lane_log(name, payload)  # LANE_DIAG
+        if name not in USED_JSON:
+          continue  # required by the app's manifest check, not used by the card
+        self.items[name] = payload.get("value") if payload.get("present") is True else None
+        self.last_item = time.monotonic()
+        self._dist_log(name)  # DIST_DIAG
+        if name != "vehicle":
+          self._write()
+    finally:
+      self.sockets -= 1
+    return ws
+
+  # --- lifecycle ---------------------------------------------------------------------------------------------
+  async def start(self) -> None:
+    app = web.Application(client_max_size=MAX_CONTROL_BYTES)
+    app.router.add_get("/api/navi/ws/v2/control/{app_version}", self.control)
+    app.router.add_get("/api/navi/ws/v2/json/{session}/{name}", self.item)
+    app.router.add_get("/api/navi/ws/v2/{kind:image|render}/{session}/{name}", self.sink)
+    app.router.add_get("/", self.index)
+    app.router.add_get("/health", self.health)
+    app.router.add_route("*", "/{tail:.*}", self.other)
+    self._runner = web.AppRunner(app, access_log=None)
+    await self._runner.setup()
+    await web.TCPSite(self._runner, "0.0.0.0", self.port, reuse_address=True).start()
+    self._tasks = [asyncio.create_task(self._refresh())]
+    if self.discovery:
+      self._tasks.append(asyncio.create_task(self._announce()))
+
+  async def stop(self) -> None:
+    for task in self._tasks:
+      task.cancel()
+    if self._runner is not None:
+      await self._runner.cleanup()
+    try:
+      os.remove(self.state_file)
+    except OSError:
+      pass
+
+
+async def _main() -> None:
+  from openpilot.common.swaglog import cloudlog
+
+  def log(level, msg):
+    getattr(cloudlog, level)(msg)
+
+  server = CarrotNaviServer(log=log)
+  stop = asyncio.Event()
+  loop = asyncio.get_running_loop()
+  for sig in (signal.SIGTERM, signal.SIGINT):
+    loop.add_signal_handler(sig, stop.set)
+  await server.start()
+  cloudlog.info(f"carrot_navi: listening on TCP {PORT}, announcing on UDP {DISCOVERY_PORT}")
+  try:
+    await stop.wait()
+  finally:
+    await server.stop()
+
+
+def main() -> None:
+  asyncio.run(_main())
+
+
+if __name__ == "__main__":
+  main()
