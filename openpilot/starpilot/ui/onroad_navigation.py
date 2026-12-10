@@ -14,6 +14,21 @@ from openpilot.starpilot.ui.presentation import FontRole, Profile
 FAR_TURN_M = 1500.
 THEN_MAX_GAP_M = 400.
 LANES_SHOW_M = 800.
+# Local: the large card without a saved size is drawn 1.3x, matching the Carrot card; it grows left and down from
+# the placed top-right corner. Galaxy can't size this widget on the comma layout, so a saved width/height is kept as is.
+LARGE_CARD_SCALE = 1.3
+# Local: larger guidance line in the large card (was 38), kept to one line so it stays inside the header.
+LARGE_TEXT_SIZE = 48
+LARGE_TRIP_SIZE = 36  # trip row (was 32)
+LARGE_ETA_SIZE = 36   # arrival-time row beside the progress bar (was 32)
+# Local 2026-12-10: card backgrounds are fully see-through (the user's choice); a dark outline keeps the text readable
+# (large screen only).
+OUTLINE = ((-2, -2), (2, -2), (-2, 2), (3, 3))
+SHADOW = rl.Color(0, 0, 0, 170)
+# Local 2026-12-10: on the 2160 px road the lanes are drawn bottom centre (the user's choice), between the two cards, below
+# the lead distance (ends y=675) and driver icon (688), above the torque bar at full torque (starts 826): x0, x1, y, height.
+CENTER_LANES = (548., 1338., 700., 114.)
+CENTER_LANES_MIN_WIDTH = 2160
 
 
 def _overlaps_slc_actions(rect, profile, state) -> bool:
@@ -63,6 +78,9 @@ class NavigationCard:
     x, y = (placed["x"], placed["y"]) if placed is not None else (1230, 355)
     x += state.viewport_width - 1860
     width, height = (placed.get('width', NAV_CARD_SIZE[0]), placed.get('height', NAV_CARD_SIZE[1])) if placed else NAV_CARD_SIZE
+    if placed is None or 'width' not in placed:
+      scaled = round(width * LARGE_CARD_SCALE)
+      x, width, height = x + width - scaled, scaled, round(height * LARGE_CARD_SCALE)
     icon_size = 112 * width / NAV_CARD_SIZE[0]
     return rl.Rectangle(x + width - icon_size, y, icon_size, icon_size) if self.collapsed else rl.Rectangle(x, y, width, height)
 
@@ -133,6 +151,8 @@ class NavigationCard:
     if rect is None:
       self.cancel()
       return
+    if self._lanes_centered(state):
+      self._center_lanes(self._near_lanes(state.navigation))
     scale = rect.width / (112 if self.collapsed else NAV_CARD_SIZE[0]) if self.fonts.profile != Profile.COMPACT else 1
     if scale != 1:
       rl.rl_push_matrix()
@@ -145,10 +165,17 @@ class NavigationCard:
     else:
       self._render_card(state, rect)
 
+  def _text(self, text, role, size, x, y, color):
+    if self.fonts.profile != Profile.COMPACT:
+      for dx, dy in OUTLINE:
+        self.fonts.draw(text, role, size, x + dx, y + dy, SHADOW)
+    self.fonts.draw(text, role, size, x, y, color)
+
   def _render_card(self, state, rect):
     nav = state.navigation
     compact = self.fonts.profile == Profile.COMPACT
-    rl.draw_rectangle_rounded(rect, .2, 8, rl.Color(15, 13, 23, 255 if compact else 245))
+    if compact:
+      rl.draw_rectangle_rounded(rect, .2, 8, rl.Color(15, 13, 23, 255))
     rl.draw_rectangle_rounded_lines_ex(rect, .2, 8, 2, rl.Color(160, 126, 220, 190))
     icon = self._icon(icon_name('arrive' if nav.arrived else nav.maneuver_type, nav.modifier))
     if self.collapsed:
@@ -159,23 +186,26 @@ class NavigationCard:
       return
     self._total = max(self._total, nav.remaining_distance_m)
     padding = 18 if compact else 24
-    lanes = () if nav.arrived or nav.distance_m > LANES_SHOW_M else nav.lanes
+    lanes = () if self._lanes_centered(state) else self._near_lanes(nav)
     header = rect.height * ((.52 if lanes else .64) if compact else (.55 if lanes else .66))
     size = min(84 if compact else 122, header - 6)
     if not lanes:
+      if not compact:
+        rl.draw_texture_pro(icon, rl.Rectangle(0, 0, icon.width, icon.height),
+                            rl.Rectangle(rect.x + padding + 4, rect.y + (header - size) / 2 + 4, size, size), rl.Vector2(0, 0), 0, SHADOW)
       rl.draw_texture_pro(icon, rl.Rectangle(0, 0, icon.width, icon.height),
                           rl.Rectangle(rect.x + padding, rect.y + (header - size) / 2, size, size), rl.Vector2(0, 0), 0, rl.WHITE)
     x = rect.x + padding * (1 if lanes else 2) + (0 if lanes else size)
     width = rect.x + rect.width - padding - x
-    distance_size, text_size = (32, 20) if compact else (66, 38)
+    distance_size, text_size = (32, 20) if compact else (66, LARGE_TEXT_SIZE)
     distance = 'Arrived' if nav.arrived else distance_text(nav.distance_m, state.metric)
     far = not nav.arrived and nav.distance_m > FAR_TURN_M
     y = rect.y + (8 if compact else 12)
-    self.fonts.draw(distance, FontRole.BOLD, distance_size, x, y, rl.WHITE)
+    self._text(distance, FontRole.BOLD, distance_size, x, y, rl.WHITE)
     y += distance_size + (2 if compact else 4)
-    lines = self._lines(nav.text, width, text_size, max_lines=1 if far or lanes else 2)
+    lines = self._lines(nav.text, width, text_size, max_lines=1 if far or lanes or not compact else 2)
     for i, text in enumerate(lines):
-      self.fonts.draw(text, FontRole.SEMI_BOLD, text_size, x, y + i * (text_size + 2), rl.Color(222, 214, 244, 255))
+      self._text(text, FontRole.SEMI_BOLD, text_size, x, y + i * (text_size + 2), rl.Color(222, 214, 244, 255))
     if nav.arrived:
       return
     top = rect.y + header
@@ -183,23 +213,29 @@ class NavigationCard:
     eta = f'ETA {arrival_time(nav.remaining_seconds, now)}' if now is not None else ''
     right = rect.x + rect.width - padding
     bar_center = rect.y + rect.height - (11 if compact else 21)
-    eta_size = 19 if compact else 32
+    eta_size = 19 if compact else LARGE_ETA_SIZE
     bar_right = right
     if eta:
       eta_width = self.fonts.measure(eta, FontRole.SEMI_BOLD, eta_size).width
-      self.fonts.draw(eta, FontRole.SEMI_BOLD, eta_size, right - eta_width, bar_center - eta_size * (.55 if compact else .6), rl.Color(235, 225, 255, 255))
+      self._text(eta, FontRole.SEMI_BOLD, eta_size, right - eta_width,
+                      bar_center - eta_size * (.55 if compact else .6) - (0 if compact else 4), rl.Color(235, 225, 255, 255))
       bar_right -= eta_width + (12 if compact else 18)
     if lanes:
       lane_top = top + (6 if compact else 9)
       self._lane_strip(lanes, rect.x + padding, lane_top, right, bar_center - (8 if compact else 12) - 6 - lane_top)
     else:
       chip = 20 if compact else 28
-      self._then(nav, rect.x + padding, top + 7, chip)
+      chip_right = self._then(nav, rect.x + padding, top + 7, chip)
       if not compact:
         trip = f'{distance_text(nav.remaining_distance_m, state.metric)} | {max(1, round(nav.remaining_seconds / 60))} min'
-        trip_size = 32
+        left = chip_right + 18 if chip_right is not None else rect.x + padding
+        trip_size = LARGE_TRIP_SIZE
         trip_width = self.fonts.measure(trip, FontRole.MEDIUM, trip_size).width
-        self.fonts.draw(trip, FontRole.MEDIUM, trip_size, right - trip_width, top, rl.Color(214, 210, 226, 255))
+        if trip_width > right - left:  # a long trip shrinks to clear the "Then" chip
+          trip_size *= (right - left) / trip_width * .97
+          trip_width = self.fonts.measure(trip, FontRole.MEDIUM, trip_size).width
+        # lifted into the header's free space (its guidance line is a single line now) so both 36 rows fit
+        self._text(trip, FontRole.MEDIUM, trip_size, right - trip_width, top - 6, rl.Color(214, 210, 226, 255))
     if self._total > 0:
       thick = 5 if compact else 6
       bar = rl.Rectangle(rect.x + padding, bar_center - thick / 2, bar_right - (rect.x + padding), thick)
@@ -208,15 +244,43 @@ class NavigationCard:
       if done > 0:
         rl.draw_rectangle_rounded(rl.Rectangle(bar.x, bar.y, max(thick, bar.width * done), thick), 1., 4, rl.Color(178, 150, 255, 255))
 
+  @staticmethod
+  def _near_lanes(nav):
+    return () if nav.arrived or nav.distance_m > LANES_SHOW_M else nav.lanes
+
+  def _lanes_centered(self, state):
+    return self.fonts.profile != Profile.COMPACT and state.viewport_width >= CENTER_LANES_MIN_WIDTH
+
+  def _center_lanes(self, lanes):
+    """The lanes over the road: usable ones on a lit cell, the rest as outlined white arrows with no fill."""
+    if not lanes:
+      return
+    x0, x1, y, height = CENTER_LANES
+    gap = 12.
+    cell = min(height * 1.15, (x1 - x0 + gap) / len(lanes) - gap)
+    size = min(height, cell) * .8
+    left = (x0 + x1 - (cell + gap) * len(lanes) + gap) / 2
+    for i, (active, directions, chosen) in enumerate(lanes):
+      box = rl.Rectangle(left + i * (cell + gap), y, cell, height)
+      if active:
+        rl.draw_rectangle_rounded(box, .3, 6, rl.Color(98, 74, 170, 215))
+        rl.draw_rectangle_rounded_lines_ex(box, .3, 6, 3, rl.Color(199, 174, 247, 255))
+      icon = self._icon(icon_name('turn', chosen if active and chosen else (directions[0] if directions else 'straight')))
+      ix, iy = box.x + (cell - size) / 2, y + (height - size) / 2
+      for dx, dy, tint in (*((dx, dy, SHADOW) for dx, dy in OUTLINE), (0, 0, rl.WHITE if active else rl.Color(255, 255, 255, 190))):
+        rl.draw_texture_pro(icon, rl.Rectangle(0, 0, icon.width, icon.height), rl.Rectangle(ix + dx, iy + dy, size, size),
+                            rl.Vector2(0, 0), 0, tint)
+
   def _lane_strip(self, lanes, x, y, right, height):
     """One cell per lane with the maneuver artwork for its arrow: usable lanes lit, the rest dim."""
     gap = max(4., height * .12)
     cell = min(height * 1.2, (right - x + gap) / len(lanes) - gap)
     x += (right - x - (cell + gap) * len(lanes) + gap) / 2
     size = height * .8
+    compact = self.fonts.profile == Profile.COMPACT
     for i, (active, directions, chosen) in enumerate(lanes):
       box = rl.Rectangle(x + i * (cell + gap), y, cell, height)
-      rl.draw_rectangle_rounded(box, .3, 6, rl.Color(78, 62, 128, 255) if active else rl.Color(34, 30, 46, 255))
+      rl.draw_rectangle_rounded(box, .3, 6, rl.Color(78, 62, 128, 255 if compact else 150) if active else rl.Color(34, 30, 46, 255 if compact else 0))
       direction = chosen if active and chosen else (directions[0] if directions else 'straight')
       icon = self._icon(icon_name('turn', direction))
       rl.draw_texture_pro(icon, rl.Rectangle(0, 0, icon.width, icon.height),
@@ -226,15 +290,22 @@ class NavigationCard:
   def _then(self, nav, x, y, size):
     """A "Then <arrow>" chip when the turn after this one comes soon after it."""
     if not nav.then_type or nav.then_distance_m is None:
-      return
+      return None
     gap = nav.then_distance_m - nav.distance_m
     if not 1 < gap <= THEN_MAX_GAP_M:
-      return
+      return None
     label = 'Then'
     label_width = self.fonts.measure(label, FontRole.SEMI_BOLD, size - 4).width
     chip = rl.Rectangle(x, y - 4, label_width + size + 28, size + 8)
-    rl.draw_rectangle_rounded(chip, .5, 8, rl.Color(44, 37, 70, 255))
-    self.fonts.draw(label, FontRole.SEMI_BOLD, size - 4, x + 12, y + 1, rl.Color(199, 174, 247, 255))
+    self._draw_then(nav, chip, label, label_width, x, y, size)
+    return chip.x + chip.width
+
+  def _draw_then(self, nav, chip, label, label_width, x, y, size):
+    if self.fonts.profile == Profile.COMPACT:
+      rl.draw_rectangle_rounded(chip, .5, 8, rl.Color(44, 37, 70, 255))
+    else:
+      rl.draw_rectangle_rounded_lines_ex(chip, .5, 8, 2, rl.Color(160, 126, 220, 190))
+    self._text(label, FontRole.SEMI_BOLD, size - 4, x + 12, y + 1, rl.Color(199, 174, 247, 255))
     icon = self._icon(icon_name(nav.then_type, nav.then_modifier))
     rl.draw_texture_pro(icon, rl.Rectangle(0, 0, icon.width, icon.height),
                         rl.Rectangle(x + label_width + 18, y - 1, size, size), rl.Vector2(0, 0), 0, rl.WHITE)
