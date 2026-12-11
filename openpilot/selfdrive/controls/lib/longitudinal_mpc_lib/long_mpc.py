@@ -544,7 +544,7 @@ class LongitudinalMpc:
 
   def update(self, radarstate, personality=log.LongitudinalPersonality.standard,
              *, follow_seconds: float | None = None, acceleration_max: float | None = None, stop_line_m: float | None = None, faster_takeoffs: bool = False,
-             modelV2=None, extra_stopped_gap_m: float = 0.0):
+             modelV2=None, extra_stopped_gap_m: float = 0.0, planned_decel: float | None = None):
     t_follow = get_T_FOLLOW(personality)
     if follow_seconds is not None and math.isfinite(follow_seconds) and 0.5 <= follow_seconds <= 3.0:
       t_follow = follow_seconds
@@ -567,6 +567,15 @@ class LongitudinalMpc:
         lead_0_obstacle -= extra_stopped_gap_m * np.clip(1.0 - lead_xv_0[:, 1] / 5.0, 0.0, 1.0)
       if radarstate.leadTwo.present:
         lead_1_obstacle -= extra_stopped_gap_m * np.clip(1.0 - lead_xv_1[:, 1] / 5.0, 0.0, 1.0)
+
+    # Local Bolt patch (2026-12-11): on a downhill this car brakes less than COMFORT_BRAKE, so count on less and keep more room.
+    if planned_decel is not None and 1.0 <= planned_decel < COMFORT_BRAKE:
+      own_speed = np.clip(self.v_solution, 0.0, max(float(self.x0[1]), 0.0))
+      more_room = own_speed ** 2 / 2.0 * (1.0 / planned_decel - 1.0 / COMFORT_BRAKE)
+      if radarstate.leadOne.present:
+        lead_0_obstacle -= more_room
+      if radarstate.leadTwo.present:
+        lead_1_obstacle -= more_room
 
     x_obstacles = np.column_stack([lead_0_obstacle, lead_1_obstacle])
     self.source = MPC_SOURCES[np.argmin(x_obstacles[0])]
