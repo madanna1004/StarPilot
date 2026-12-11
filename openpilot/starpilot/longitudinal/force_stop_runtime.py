@@ -16,6 +16,7 @@ from openpilot.starpilot.model_geometry import road_curvature, standstill_clear_
 from openpilot.starpilot.saved_source import read_saved
 from openpilot.starpilot.longitudinal.stop_resume import StopResume
 from openpilot.starpilot.longitudinal.force_stop_braking import eligible as distance_braking_eligible
+from openpilot.starpilot.longitudinal import bolt_diag  # BOLT_DIAG: logging only
 from openpilot.starpilot.speed_limits.vision.stop_observation import CONTROL_STOP_MAX_AGE_NS, StopConfirmation
 
 
@@ -131,6 +132,9 @@ class ForceStopRuntime:
           not car.canValid or car.canTimeout or not (control.longActive or control.latActive) or
           sm['controlsState'].forceDecel or (traffic_mode is not False and not self.policy.forcing) or
           not 0 < model.timestampEof <= now_boot_ns or now_boot_ns - model.timestampEof > SOURCE_AGE_NS):
+        bolt_diag.fs_gate(sm, now_ns, now_boot_ns, enabled=self.enabled, takeoff=takeoff_enabled,  # BOLT_DIAG
+                          prefs_valid=self.takeoff_preferences_valid, current=current, traffic_mode=traffic_mode,
+                          forcing=self.policy.forcing)
         self.reset()
         return self.plan
       stamp = int(sm.logMonoTime['modelV2'])
@@ -215,7 +219,11 @@ class ForceStopRuntime:
       self.plan = self.policy.step(frame, tune, self.offset)
       if takeoff_enabled:
         self.plan = replace(self.plan, takeoff_light_observed=takeoff_observed, takeoff_light=takeoff_light)
+      bolt_diag.fs_step(sm, now_ns, frame=frame, plan=self.plan, light=self.light, light_context=light_context,  # BOLT_DIAG
+                        horizon=horizon, perception=perception_available, offset=self.offset, enabled=self.enabled,
+                        curvature=curvature[0] if curvature is not None else None)
       return self.plan
-    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, RuntimeError):
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, RuntimeError) as e:
+      bolt_diag.fs_error(sm, now_ns, e)  # BOLT_DIAG
       self.reset()
       return self.plan
