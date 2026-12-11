@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import re
+import sys
 
 from openpilot.starpilot.ui.raylib import rl
 
@@ -9,7 +10,7 @@ from openpilot.system.ui.lib.multilang import tr_display as tr
 from openpilot.system.ui.lib.display_translation import DisplayText
 
 from openpilot.common.filter_simple import BounceFilter, FirstOrderFilter
-from openpilot.starpilot.ui.onroad_state import AlertSize, OnroadAlert
+from openpilot.starpilot.ui.onroad_state import AlertSize, OnroadAlert, is_lane_change_notice
 from openpilot.selfdrive.ui.mici.onroad.alert_renderer import Alert as NativeAlert, AlertRenderer as NativeAlertRenderer
 from openpilot.starpilot.ui.presentation import BitmapFonts, FontRole, Profile
 
@@ -28,6 +29,20 @@ def _wrap_display(text, measure, width):
   if current.strip():
     lines.append(DisplayText(current.rstrip()))
   return lines
+
+
+def _lane_notice_span(rect: rl.Rectangle) -> tuple[float, float]:
+  """Local (Bolt EV comma 3, 2026-12-07): the horizontal room for a lane-change notice between the Carrot cards.
+
+  The cards stay on screen during these notices, so the text sits in the gap between them instead of under them."""
+  left, right = rect.x + 60, rect.x + rect.width - 60
+  hud = getattr(sys.modules.get("openpilot.starpilot.ui.onroad_carrot_hud"), "last_rect", None)
+  navi = getattr(sys.modules.get("openpilot.starpilot.ui.onroad_carrot_navi"), "last_rect", None)
+  if hud is not None:
+    left = max(left, hud[0] + hud[2] + 30)
+  if navi is not None:
+    right = min(right, navi[0] - 30)
+  return (left, right) if right - left >= 300 else (rect.x + 60, rect.x + rect.width - 60)
 
 
 class AlertRenderer:
@@ -99,12 +114,15 @@ class AlertRenderer:
       self._alpha.update(1)
     if self.fonts.profile == Profile.LARGE:
       height = rect.height if alert.size == AlertSize.FULL else 271 if alert.size == AlertSize.SMALL else 420
+      lane_notice = is_lane_change_notice(alert)  # local: no band over the cards, text between them
       self._large(rect, alert, self._position.update(rect.y + rect.height - height),
-                  text_only=alert.alert_type.split('/', 1)[0] in self.text_only_alert_names)
+                  text_only=alert.alert_type.split('/', 1)[0] in self.text_only_alert_names or lane_notice,
+                  span=_lane_notice_span(rect) if lane_notice else None)
     else:
       self._compact(rect, alert, compact_y)
 
-  def _large(self, rect: rl.Rectangle, alert: OnroadAlert, animated_y: float, *, text_only: bool = False) -> None:
+  def _large(self, rect: rl.Rectangle, alert: OnroadAlert, animated_y: float, *, text_only: bool = False,
+             span: tuple[float, float] | None = None) -> None:
     background_alpha = int(255 * 0.9 * self._alpha.x)
     title_color = rl.Color(255, 255, 255, background_alpha)
     subtitle_color = rl.Color(255, 255, 255, int(255 * 0.65 * self._alpha.x))
@@ -127,7 +145,9 @@ class AlertRenderer:
     alert_height = 271 if alert.size == AlertSize.SMALL else 420
     y = rect.y + rect.height - alert_height
     color = rl.Color(218, 111, 37, background_alpha) if alert.user_prompt else rl.Color(0, 0, 0, background_alpha)
-    title_size = self._fit_size(alert.text1, FontRole.BOLD, 60 if alert.size == AlertSize.SMALL else 88, rect.width - 120, -0.02)
+    text_rect = (rl.Rectangle(rect.x + 60, y, rect.width - 120, alert_height) if span is None else
+                 rl.Rectangle(span[0], y, span[1] - span[0], alert_height))
+    title_size = self._fit_size(alert.text1, FontRole.BOLD, 60 if alert.size == AlertSize.SMALL else 88, text_rect.width, -0.02)
     title_h = self.fonts.measure(alert.text1, FontRole.BOLD, title_size, spacing=title_size * -0.02).height
     plateau_y = round(animated_y + (alert_height - title_h) / 2) - 2
     plateau_h = round(title_h) + 4
@@ -136,7 +156,6 @@ class AlertRenderer:
       rl.draw_rectangle(int(rect.x), int(plateau_y), int(rect.width), plateau_h, color)
       rl.draw_rectangle_gradient_v(int(rect.x), int(plateau_y + plateau_h), int(rect.width), int(y + alert_height - plateau_y - plateau_h),
                                    color, rl.BLANK)
-    text_rect = rl.Rectangle(rect.x + 60, y, rect.width - 120, alert_height)
     title_y = animated_y + (alert_height - title_h) / 2
     if text_only:
       shadow = rl.Color(0, 0, 0, int(220 * self._alpha.x))
