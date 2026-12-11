@@ -12,6 +12,7 @@ on:
       - dev
   pull_request:
     types: [opened, synchronize, reopened, edited]
+    branches-ignore: [paddle5-bolt-custom]  # covered by bolt-custom.yaml
   workflow_dispatch:
   workflow_call:
     inputs:

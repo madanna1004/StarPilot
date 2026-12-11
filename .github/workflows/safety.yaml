@@ -5,6 +5,7 @@ on:
     branches: [master, Domathon, Dom, StarPilot, stable, testing, dev]
   pull_request:
     types: [opened, synchronize, reopened, edited]
+    branches-ignore: [paddle5-bolt-custom]  # covered by bolt-custom.yaml
   workflow_dispatch:
 
 permissions:

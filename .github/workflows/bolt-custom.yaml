@@ -1,0 +1,64 @@
+name: bolt custom
+
+# Tests for the changes on paddle5-bolt-custom. A pull request is merged only when both jobs are green.
+on:
+  pull_request:
+    branches: [paddle5-bolt-custom]
+  push:
+    branches: [paddle5-bolt-custom]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bolt-custom-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  logic:
+    name: logic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+    - run: python -m pip install aiohttp
+    - name: Camera, lead guard, phone data and display-only rules
+      env:
+        PYTHONPATH: ${{ github.workspace }}
+      run: python -m unittest discover -s bolt_custom/tests/pure -v
+
+  vehicle:
+    name: vehicle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CI: 1
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/opendbc_repo
+      RAYLIB_BACKEND: headless
+    steps:
+    - uses: actions/checkout@v7
+    - run: ./tools/op.sh setup
+    - name: Build openpilot
+      run: |
+        source .venv/bin/activate
+        scons -j"$(nproc)"
+    - name: Planner, simulated drives, pedal, cancel button and Korean texts
+      run: .venv/bin/python -m unittest discover -s bolt_custom/tests/vehicle -v
+    - name: Upstream tests for this car
+      if: ${{ !cancelled() }}
+      run: >-
+        .venv/bin/python -m pytest -q --import-mode=importlib
+        opendbc_repo/opendbc/safety/tests/test_gm_cc_pedal.py
+        opendbc_repo/opendbc/safety/tests/test_gm_bolt_pedal.py
+        opendbc_repo/opendbc/safety/tests/test_gm_bolt_cc.py
+        opendbc_repo/opendbc/safety/tests/test_gm_stock_cancel_delay.py
+        opendbc_repo/opendbc/car/gm/tests/test_bolt_pedal.py
+        opendbc_repo/opendbc/car/gm/tests/test_bolt_pedal_slew.py
+        openpilot/starpilot/longitudinal/tests/test_gm_bolt_pedal_stop.py
+        openpilot/starpilot/longitudinal/tests/test_gm_bolt_paddle_hold.py
+        openpilot/starpilot/conditional_mode/tests/test_stop_release.py
+        openpilot/selfdrive/test/test_navi_camera.py
