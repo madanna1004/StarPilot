@@ -1,0 +1,20 @@
+# 우리 변경 사항 테스트
+
+`paddle5-bolt-custom`은 PR로만 바꾸고, GitHub Actions의 `logic`과 `vehicle`이 모두 통과했을 때만 머지한다.
+
+1. 작업마다 새 워크트리와 브랜치를 만든다.
+2. 바꾼 동작의 테스트를 추가하거나 고친다. 통과시키려고 테스트를 빼거나 느슨하게 하지 않는다.
+3. 콤마에 있는 실제 주행 로그로 바꾸기 전과 후를 재생해 비교하고, 시뮬레이션도 돌린다. 주행 기록은 이 공개 저장소에 올리지 않는다.
+4. 포크 안에서 PR을 열고, 두 검사가 통과하면 머지한다.
+
+| 테스트 | 지키는 것 |
+|---|---|
+| `pure/test_camera_slowdown.py` | 카메라 감속은 속도를 낮추기만 하고, 10초 전에 제한속도에 맞추며, 안내 뒤 다시 가속하지 않는다 |
+| `pure/test_lead_guard.py` | 앞차 감속 보강은 제동만 더하고, 실제로 제동하는 앞차와 이 차에만 작동한다 |
+| `pure/test_display_only.py` | 폰의 경로·회전·차로·구간 정보는 화면 표시에만 쓴다 |
+| `pure/test_navi_app_data.py` | 폰 앱이 보낸 카메라·차로·안내를 바르게 읽고 잘못된 값은 버린다 |
+| `vehicle/test_planner.py` | 출발·회전 가속 제한, 실제 플래너의 카메라 감속 |
+| `vehicle/test_lead_sim.py` | 회생제동만 있는 이 차가 앞차 뒤에 정차한다 (평지·내리막) |
+| `vehicle/test_bolt_car.py` | 페달, 크루즈 취소 버튼, 기어, 저속 조향 |
+| `vehicle/test_panda_cancel.py` | 안전 펌웨어가 올바른 취소 버튼만 통과시킨다 |
+| `vehicle/test_korean.py` | 한글 메뉴 번역 |
