@@ -21,6 +21,12 @@ def create_buttons(packer, bus, idx, button):
   return packer.make_can_msg("ASCMSteeringButton", bus, values)
 
 
+def create_shifted_cancel(bus, idx):
+  """Cancel frame in the byte layout of the 2018-21 no-ACC Bolt wheel buttons."""
+  checksum = 0xF0 + ((idx + 3) % 4) * 0x3F0 - (5 << 4)
+  return CanData(0x1E1, bytes((0, 0, 0, 0, idx, 0x60 | (checksum >> 8), checksum & 0xFF)), bus)
+
+
 def create_pedal_command(packer, gas_fraction, idx):
   enabled = gas_fraction > 0.001
   values = {"ENABLE": enabled, "COUNTER_PEDAL": idx & 0xF}
