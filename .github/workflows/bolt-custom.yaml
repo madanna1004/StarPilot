@@ -46,7 +46,7 @@ jobs:
       run: |
         source .venv/bin/activate
         scons -j"$(nproc)"
-    - name: Planner, simulated drives, pedal, cancel button and Korean texts
+    - name: Planner, simulated drives, red-light hold, pedal, cancel button and Korean texts
       run: .venv/bin/python -m unittest discover -s bolt_custom/tests/vehicle -v
     - name: Upstream tests for this car
       if: ${{ !cancelled() }}
@@ -60,5 +60,5 @@ jobs:
         opendbc_repo/opendbc/car/gm/tests/test_bolt_pedal_slew.py
         openpilot/starpilot/longitudinal/tests/test_gm_bolt_pedal_stop.py
         openpilot/starpilot/longitudinal/tests/test_gm_bolt_paddle_hold.py
-        openpilot/starpilot/conditional_mode/tests/test_stop_release.py
+        openpilot/starpilot/conditional_mode/tests
         openpilot/selfdrive/test/test_navi_camera.py
