@@ -802,6 +802,7 @@ class SceneProjector:
       launch_forced_exit=True if chill_observation.forced_exit else False if chill_observation.launch_candidate is not None else None,
       launch_lead=chill_observation.launch_status == 'lead' if chill_observation.launch_candidate else None,
       adjacent_lead_ambiguous=adjacent_ambiguous,
+      pedal_override=pedal,
     )
     authority = None
     if (

@@ -16,5 +16,6 @@
 | `vehicle/test_planner.py` | 출발·회전 가속 제한, 실제 플래너의 카메라 감속 |
 | `vehicle/test_lead_sim.py` | 회생제동만 있는 이 차가 앞차 뒤에 정차한다 (평지·내리막) |
 | `vehicle/test_bolt_car.py` | 페달, 크루즈 취소 버튼, 기어, 저속 조향 |
+| `vehicle/test_cem_creep_hold.py` | 빨간불에 선 뒤 가속 페달 없이 조금 굴러도 정지 유지를 풀지 않는다 (진짜 녹색불·가속 페달은 그대로) |
 | `vehicle/test_panda_cancel.py` | 안전 펌웨어가 올바른 취소 버튼만 통과시킨다 |
 | `vehicle/test_korean.py` | 한글 메뉴 번역 |
