@@ -30,13 +30,14 @@ HOLD_FROM_M = 60.0       # the app may drop the camera this close to it: then ke
 PASSED_M = 15.0          # distance behind the camera where the hold ends
 HOLD_MAX_S = 20.0
 NEXT_CAMERA_M = 60.0     # a distance this much longer than expected is another camera
-APPROACH_DECEL = 0.6     # m/s^2, comfortable approach profile
+APPROACH_DECEL = 0.7     # m/s^2, comfortable approach profile (0.6 until 2026-12-13: big drops reached the limit late)
 SOFT_BASE = 0.15         # braking is also limited to this + SOFT_GAIN * overspeed (m/s), so a small overspeed
 SOFT_GAIN = 0.6          # just before the target point does not cause a jab
 EARLY_S = 10.0           # the limit is reached this many seconds of driving (at the limit) before the camera, when the
                          # comfortable rate allows it: clearly early, without holding up the car behind for long
 CEILING_SLACK = 0.3      # m/s: from the first report on, never speed up past the limit, or past the speed already held above it
 BRAKE_ON_DECEL = 0.6     # needed deceleration that starts the camera's own braking (stronger than the cruise one)
+RELEASE_STEP = 0.05      # m/s^2 per planner step (20 Hz, 1 m/s^3): the camera's braking fades out instead of letting go at once
 
 
 def read_camera(path: str, now_s: float) -> tuple[float, float] | None:
@@ -159,18 +160,19 @@ class CameraSlowdown:
     self.margin = 0.0
     self.ceiling = 0.0
     self.braking = False
+    self.accel = 0.0
 
   def step(self, target: CameraTarget | None, v_ego: float) -> tuple[float | None, float]:
     """(cruise speed cap in m/s or None, acceleration <= 0 to add as a candidate)."""
     if target is None:
-      self.limit, self.braking = None, False
+      self.limit, self.braking, self.accel = None, False, 0.0
       return None, 0.0
     if self.limit != target.limit_mps:
-      self.limit, self.braking = target.limit_mps, False
+      self.limit, self.braking, self.accel = target.limit_mps, False, 0.0
       self.margin = nda_camera_margin(v_ego * 3.6)
       self.ceiling = v_ego
     if target.hold:
-      self.braking = False
+      self.braking, self.accel = False, 0.0
       return max(target.limit_mps, v_ego), 0.0
     limit = target.limit_mps
     self.ceiling = max(limit, min(self.ceiling, v_ego + CEILING_SLACK))
@@ -181,6 +183,8 @@ class CameraSlowdown:
     needed = min(max(nda_camera_brake(v_ego, limit, target.distance_m, early), -APPROACH_DECEL),
                  nda_camera_brake(v_ego, limit, target.distance_m, self.margin))
     self.braking = needed < 0.0 and (self.braking or needed <= -BRAKE_ON_DECEL or room <= 1.0)
-    if not self.braking:
-      return cap, 0.0
-    return cap, max(needed, -(SOFT_BASE + SOFT_GAIN * max(v_ego - limit, 0.0)))
+    if self.braking:
+      self.accel = max(needed, -(SOFT_BASE + SOFT_GAIN * max(v_ego - limit, 0.0)))
+    else:
+      self.accel = min(self.accel + RELEASE_STEP, 0.0) if v_ego > limit else 0.0
+    return cap, self.accel
