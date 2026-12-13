@@ -127,6 +127,37 @@ class TestSlowdown(unittest.TestCase):
         self.assertLessEqual(log[-1][1], limit + 2.0)
         self.assertGreaterEqual(min(a for _, _, a in log), -1.6)
 
+  def test_big_drops_reach_the_limit_earlier(self):
+    # 0.6 m/s^2 reached 70->50 9.2 s, 80->60 6.0 s and 110->80 9.7 s before the camera (2026-12-13)
+    self.assertEqual(cc.APPROACH_DECEL, 0.7)
+    for v0, limit, seen, secs in ((70, 50, 287, 10.5), (80, 60, 287, 6.8), (110, 80, 584, 10.5), (120, 80, 584, 5.2)):
+      with self.subTest(v0=v0, limit=limit):
+        log = approach(v0, limit, seen)
+        at_limit = [i for i, (_, v, _) in enumerate(log) if v <= limit + 1.5]
+        self.assertGreaterEqual((len(log) - at_limit[0]) * DT, secs)
+        self.assertGreaterEqual(min(a for _, _, a in log), -0.9)
+
+  def test_braking_fades_out_instead_of_letting_go(self):
+    for v0, limit, seen in ((50, 30, 287), (59, 30, 287), (100, 80, 584), (80, 50, 290)):
+      with self.subTest(v0=v0, limit=limit):
+        slow, v, x, prev, rises = cc.CameraSlowdown(), v0 / KPH, float(seen), 0.0, []
+        while x > 0:
+          _, accel = slow.step(cc.CameraTarget(limit / KPH, x, False), v)
+          rises.append(accel - prev)
+          prev = accel
+          v = max(limit / KPH - 0.3, v + min(accel, -0.3) * DT)
+          x -= v * DT
+        self.assertLessEqual(max(rises), 0.06)  # at most ~1.2 m/s^3 at 20 Hz
+        self.assertTrue(any(r < 0 for r in rises))
+
+  def test_no_braking_left_once_at_the_limit(self):
+    slow, limit = cc.CameraSlowdown(), 30 / KPH
+    for x in (120.0, 118.0, 116.0):
+      _, accel = slow.step(cc.CameraTarget(limit, x, False), 59 / KPH)
+    self.assertLess(accel, 0.0)
+    _, accel = slow.step(cc.CameraTarget(limit, 114.0, False), limit)
+    self.assertEqual(accel, 0.0)
+
   def test_no_speeding_up_after_the_report(self):
     slow, limit = cc.CameraSlowdown(), 50 / KPH
     slow.step(cc.CameraTarget(limit, 900.0, False), 60 / KPH)
