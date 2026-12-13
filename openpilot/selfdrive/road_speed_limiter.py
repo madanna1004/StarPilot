@@ -18,6 +18,7 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navi_camera import SECTION_SMOOTH_CAMERA_TYPES, RearCameraMotion, traffic_signal_fields
+from openpilot.selfdrive.navi_rx_log import NaviRxLog  # local diagnostic, logging only
 
 CAMERA_SPEED_FACTOR = 1.0
 ROAD_LIMIT_SERVICE = b'EON:ROAD_LIMIT_SERVICE:v2'
@@ -233,6 +234,7 @@ def main():
   target_interval = 0.33
   v_ego_q = deque(maxlen=3)
   rear_motion = RearCameraMotion()
+  rx_log = NaviRxLog()
 
   socks = []
   for port in Port.RECEIVE_PORTS:
@@ -286,6 +288,10 @@ def main():
         navi_data_sock.send(dat.to_bytes())
         server.send_sdp(socks[0])
         server.check()
+        try:  # local diagnostic, logging only
+          rx_log.update(dat.naviData, v_ego)
+        except Exception:
+          pass
       except Exception as e:
         cloudlog.info(f"road_speed_limiter loop error: {e}")
         time.sleep(1.0)

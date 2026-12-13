@@ -11,6 +11,11 @@ from openpilot.starpilot.conditional_mode.stop import FROZEN_RAW_STOP_DISTANCE_M
 SOURCES = ('carState', 'carControl', 'controlsState', 'selfdriveState', 'radarState', 'modelV2')
 MAX_AGE_NS = 150_000_000
 CLEAR_DWELL_NS = 500_000_000
+# Local Bolt patch (2026-12-09): at a standstill the model's path extent was 47-50 m when the lead left, so the
+# old 50+4 m need never passed. A departing, matched lead already proves the path; 45 m is still required.
+LEAD_RELEASE_EXTENT_M = 45.0
+# Local Bolt patch: L (one-pedal) is a forward drive gear too; with drive-only the hold never released in L.
+FORWARD_GEARS = (structs.CarState.GearShifter.drive, structs.CarState.GearShifter.low)
 
 
 def _supported(cp):
@@ -43,7 +48,7 @@ class StoppedLeadRelease:
                   now_ns - int(sm.recv_time[name] * 1e9) <= MAX_AGE_NS for name in SOURCES) or
           not car.canValid or car.canTimeout or car.vehicleSensorsInvalid or car.accFaulted or
           car.doorOpen or car.seatbeltUnlatched or car.regenBraking or
-          not car.standstill or car.vEgoRaw != 0. or car.gearShifter != structs.CarState.GearShifter.drive or
+          not car.standstill or car.vEgoRaw != 0. or car.gearShifter not in FORWARD_GEARS or
           not math.isfinite(car.vEgo) or abs(car.vEgo) > STANDSTILL_RELEASE_SPEED_MPS or
           car.gasPressed or car.brakePressed or not control.enabled or not control.longActive or
           not sm['selfdriveState'].enabled or sm['controlsState'].forceDecel or
@@ -54,7 +59,7 @@ class StoppedLeadRelease:
         self.reset()
         return False
       extent = _standstill_path_extent(model)
-      if extent is None or extent < max(FROZEN_RAW_STOP_DISTANCE_M, detector.commit_distance_m) + STOP_MODEL_RELEASE_MARGIN_M:
+      if extent is None or extent < max(LEAD_RELEASE_EXTENT_M, detector.commit_distance_m + STOP_MODEL_RELEASE_MARGIN_M):
         self.reset()
         return False
       velocities, times = tuple(model.velocity.x), tuple(ModelConstants.T_IDXS)

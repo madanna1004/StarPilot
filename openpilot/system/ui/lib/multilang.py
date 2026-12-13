@@ -151,6 +151,10 @@ def load_translations(path) -> tuple[dict[str, str], dict[str, list[str]]]:
   return translations, plurals
 
 
+# 2026-12-07: translate_display scans ~110 templates per call (~0.7 ms on tici); onroad draws reuse the same texts.
+DISPLAY_CACHE_LIMIT = 4096
+
+
 class Multilang:
   def __init__(self):
     self._params = Params() if Params is not None else None
@@ -161,6 +165,8 @@ class Multilang:
     self._plurals: dict[str, list[str]] = {}
     self._plural_selector = PLURAL_SELECTORS.get('en', lambda n: 0)
     self._display_templates = {}
+    self._display_cache: dict[str, str] = {}
+    self._display_cache_tables: tuple = (None, None)
     self._load_languages()
 
   @property
@@ -203,7 +209,19 @@ class Multilang:
     return DisplayText(self._translations[text]) if self._translations.get(text) else text
 
   def tr_display(self, text: str) -> str:
-    return translate_display(text, self._translations, self._display_templates)
+    if type(text) is not str:
+      return translate_display(text, self._translations, self._display_templates)
+    tables = self._display_cache_tables
+    if tables[0] is not self._translations or tables[1] is not self._display_templates:
+      self._display_cache, self._display_cache_tables = {}, (self._translations, self._display_templates)
+    cache = self._display_cache
+    if (hit := cache.get(text)) is not None:
+      return hit
+    result = translate_display(text, self._translations, self._display_templates)
+    if len(cache) >= DISPLAY_CACHE_LIMIT:
+      cache.clear()
+    cache[text] = result
+    return result
 
   def trn(self, singular: str, plural: str, n: int) -> str:
     if singular in self._plurals:

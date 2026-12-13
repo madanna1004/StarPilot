@@ -19,6 +19,8 @@ CEM_EXIT_BUFFER_S = 0.25
 CEM_SLOW_LEAD_HOLD_S = 1.5
 CEM_OPEN_ROAD_HANDOFF_S = 0.75
 CEM_STOP_RELEASE_SUPPRESS_S = 2.0
+# A Bolt on regen alone can roll a few cm/s after a stop-light stop; that must not count as leaving the stop.
+CEM_STOP_CREEP_MPS = 0.5
 CCM_SPEED_CONFIRM_S = 0.35
 CCM_LEAD_CONFIRM_S = 1.0
 CCM_LAUNCH_CONFIRM_S = 0.0
@@ -109,6 +111,7 @@ class SceneEvidence:
   standstill_stop_hold: bool | None = None
   launch_forced_exit: bool | None = None
   launch_lead: bool | None = None
+  pedal_override: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -412,6 +415,14 @@ class ConditionalModePolicy:
     if not _bool(scene.standstill) or (scene.standstill and not committed and not _bool(scene.standstill_stop_hold)):
       self._reset_cem()
       return self._decision(False, authority, True, warm, Reason.SCENE_UNAVAILABLE, 0)
+    if (scene.standstill is False and self.cem_previous_standstill and self.cem_previous_stop_hold
+        and scene.pedal_override is not True and _finite(scene.speed_mps, low=-1.0, high=100.0)
+        and scene.speed_mps < CEM_STOP_CREEP_MPS):
+      # Creeping out of a stop-light hold without the driver's gas is not a green light: keep
+      # the hold so the experimental planner keeps deciding, until it really moves or the driver presses gas.
+      self.cem_active = True
+      self.cem_active_reason = Reason.CEM_STOP
+      return self._decision(True, authority, True, warm, Reason.CEM_STOP, 8)
     released = not scene.standstill and (self.cem_previous_standstill and self.cem_previous_stop_hold or self.cem_stop_release_pending)
     if released:
       self.cem_launch_suppress_until = now_s + CEM_STOP_RELEASE_SUPPRESS_S

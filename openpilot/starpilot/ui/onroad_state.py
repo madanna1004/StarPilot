@@ -136,6 +136,16 @@ def is_lane_change_notice(alert: OnroadAlert) -> bool:
           alert.size in (AlertSize.SMALL, AlertSize.MID) and not alert.critical and not alert.user_prompt and alert.visual_alert == 0)
 
 
+def is_bookmark_notice(alert: OnroadAlert) -> bool:
+  return (alert.alert_type in ("userBookmark/permanent", "userBookmarkNotPaired/permanent") and
+          alert.size in (AlertSize.SMALL, AlertSize.MID) and not alert.critical and not alert.user_prompt and alert.visual_alert == 0)
+
+
+def is_quiet_notice(alert: OnroadAlert) -> bool:
+  """Local 2026-12-11: short notices drawn as one line below the lanes, so the navigation card and the lanes stay up."""
+  return is_lane_change_notice(alert) or is_bookmark_notice(alert)
+
+
 def is_personality_notice(alert: OnroadAlert) -> bool:
   return (alert.alert_type == "personalityChanged/warning" and alert.size in (AlertSize.SMALL, AlertSize.MID) and
           not alert.critical and not alert.user_prompt and alert.visual_alert == 0)

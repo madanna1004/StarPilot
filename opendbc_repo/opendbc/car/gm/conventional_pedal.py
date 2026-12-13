@@ -50,6 +50,7 @@ class CancelCredit:
     self.neutral_interval_ns = neutral_interval_ns
     self.allow_non_acc_neutral = allow_non_acc_neutral
     self.counter = None
+    self.shifted = False  # 2018-21 no-ACC Bolt: button checksum runs one counter step behind
     self.packet_ns = self.source_ns = self.credit_ns = 0
     self.main_ns = self.stock_ns = 0
     self.gear_ns = self.gear_packet_ns = 0
@@ -109,6 +110,11 @@ class CancelCredit:
     if self.allow_non_acc_neutral:
       non_acc_checksum = 0xF0 + counter * 0x3F0
       neutral |= raw == bytes((0, 0, 0, 0, counter, 0x10 | (non_acc_checksum >> 8), non_acc_checksum & 0xFF))
+      shifted_checksum = 0xF0 + ((counter + 3) % 4) * 0x3F0
+      shifted = raw == bytes((0, 0, 0, 0, counter, 0x10 | (shifted_checksum >> 8), shifted_checksum & 0xFF))
+      if neutral or shifted:
+        self.shifted = shifted
+      neutral |= shifted
     first = self.counter is None
     timely = self.source_ns > 0 and 0 <= stamp - self.source_ns <= self.neutral_interval_ns
     if neutral and (first or timely and counter == (self.counter + 1) % 4):
