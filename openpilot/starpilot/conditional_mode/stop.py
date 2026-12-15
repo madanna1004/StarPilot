@@ -26,6 +26,11 @@ MPH_TO_MPS = 0.44704
 MPS_TO_MPH = 1.0 / MPH_TO_MPS
 FROZEN_RAW_STOP_DISTANCE_M = 50.0  # CRUISING_SPEED * PLANNER_TIME.
 STOP_MODEL_RELEASE_MARGIN_M = 4.0  # Existing model-stop off margin.
+# Local Bolt patch (2026-12-15): at 100-120 km/h the model's ordinary 10 s path is only a few percent longer than
+# the 9 s light threshold, so a slightly short horizon read as a stop light and braked at -1.6 on the highway
+# (0.89-0.98 of the threshold in five false triggers). Above 70 km/h a light needs a clearly shorter horizon.
+HIGH_SPEED_KPH = (70.0, 90.0)
+HIGH_SPEED_FACTOR = (1.0, 0.8)
 
 
 @dataclass(frozen=True)
@@ -331,7 +336,7 @@ class StopLightDetector:
     adjusted_time = model_time * boost
     if cap_factor > 0.0:
       adjusted_time = min(adjusted_time, 9.0 * cap_factor + model_time * (1.0 - cap_factor))
-    threshold_m = max(speed * adjusted_time, 0.0)
+    threshold_m = max(speed * adjusted_time, 0.0) * float(np.interp(speed * 3.6, HIGH_SPEED_KPH, HIGH_SPEED_FACTOR))
     if self.model_detected:
       model_stopping = horizon < threshold_m + 4.0
     else:
