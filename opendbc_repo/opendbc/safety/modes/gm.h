@@ -141,6 +141,7 @@ static bool gm_bolt_pedal_removed = false;
 static bool gm_bolt_removed_acc_seen = false;
 static bool gm_bolt_removed_gear_seen = false;
 static bool gm_bolt_present_cc_cancel = false;
+static bool gm_bolt_button_shifted = false;
 static bool gm_bolt_cancel_forward_gear_required = false;
 static bool gm_bolt_removed_acc_active = false;
 static uint32_t gm_bolt_removed_acc_us = 0U;
@@ -348,7 +349,15 @@ static void gm_rx_hook(const CANPacket_t *msg) {
           (msg->data[3] == 0U) && (msg->data[4] == counter) &&
           (msg->data[5] == (uint8_t)(0x10U | (non_acc_checksum >> 8))) &&
           (msg->data[6] == (uint8_t)non_acc_checksum);
-        const bool neutral = neutral_acc || neutral_non_acc;
+        // 2018-21 no-ACC Bolt wheel buttons: the checksum runs one counter step behind.
+        const uint16_t shifted_checksum = 0xF0U + (((counter + 3U) % 4U) * 0x3F0U);
+        const bool neutral_shifted = gm_bolt_present_cc_cancel && !gm_pedal_acc &&
+          (msg->data[0] == 0U) && (msg->data[1] == 0U) && (msg->data[2] == 0U) &&
+          (msg->data[3] == 0U) && (msg->data[4] == counter) &&
+          (msg->data[5] == (uint8_t)(0x10U | (shifted_checksum >> 8))) &&
+          (msg->data[6] == (uint8_t)shifted_checksum);
+        const bool neutral = neutral_acc || neutral_non_acc || neutral_shifted;
+        if (neutral) { gm_bolt_button_shifted = neutral_shifted; }
         const bool forward = counter == ((gm_volt_removed_counter + 1U) % 4U);
         const bool timely = safety_get_ts_elapsed(now, gm_volt_removed_button_observed_us) <= 100000U;
         if (neutral && (!gm_volt_removed_button_seen || (forward && timely))) {
@@ -854,7 +863,8 @@ static bool gm_vehicle_tx_hook(const CANPacket_t *msg) {
   if ((gm_bolt_pedal_removed || gm_bolt_present_cc_cancel) && !gm_pedal_acc && (msg->addr == 0x1E1U)) {
     const uint32_t now = microsecond_timer_get();
     const uint8_t counter = (gm_volt_removed_counter + 1U) % 4U;
-    const uint16_t checksum = 0xFFU + (counter * 0x4EFU) - (5U << 4U);
+    const uint16_t checksum = gm_bolt_button_shifted ? (uint16_t)(0xF0U + (((counter + 3U) % 4U) * 0x3F0U) - (5U << 4U)) :
+                                                       (uint16_t)(0xFFU + (counter * 0x4EFU) - (5U << 4U));
     tx &= !safety_rx_checks_invalid && gm_pedal_sensor_current() && gm_bolt_removed_gear_seen &&
           (!gm_bolt_cancel_forward_gear_required || gm_pedal_forward_gear_ready) &&
           (safety_get_ts_elapsed(now, gm_regen_gear_last_us) <= 100000U) &&
@@ -865,7 +875,7 @@ static bool gm_vehicle_tx_hook(const CANPacket_t *msg) {
           (safety_get_ts_elapsed(now, gm_volt_removed_pcm_us) <= 300000U) &&
           (!gm_volt_removed_cancel_seen || (safety_get_ts_elapsed(now, gm_volt_removed_cancel_us) > 40000U)) &&
           (msg->data[0] == 0U) && (msg->data[1] == 0U) && (msg->data[2] == 0U) &&
-          (msg->data[3] == 1U) && (msg->data[4] == counter) &&
+          (msg->data[3] == (gm_bolt_button_shifted ? 0U : 1U)) && (msg->data[4] == counter) &&
           (msg->data[5] == (uint8_t)(0x60U | (checksum >> 8))) && (msg->data[6] == (uint8_t)checksum);
     gm_volt_removed_credit = false;
     if (tx) { gm_volt_removed_cancel_seen = true; gm_volt_removed_cancel_us = now; }
@@ -1011,6 +1021,7 @@ static safety_config gm_init(uint16_t safety_param) {
   gm_volt_removed_pcm = false;
   gm_volt_removed_credit = false;
   gm_volt_removed_button_seen = false;
+  gm_bolt_button_shifted = false;
   gm_volt_removed_counter = 0U;
   gm_volt_removed_button_us = 0U;
   gm_volt_removed_button_observed_us = 0U;

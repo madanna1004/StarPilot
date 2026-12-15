@@ -201,10 +201,74 @@ class StarShellSession:
         self.view.onroad.extra_overlays = lambda rect, state: camera_owner.render_model_source_layer(rect, show_long_indicator=None)
       else:
         from openpilot.starpilot.ui.onroad_traffic_signal import render_traffic_signal
+        try:
+          from openpilot.starpilot.ui.onroad_speed_camera import render_speed_camera
+        except Exception:
+          render_speed_camera = None
+          cloudlog.exception("speed camera widget unavailable")
+        try:
+          from openpilot.starpilot.ui.onroad_carrot_navi import render_carrot_navi
+        except Exception:
+          render_carrot_navi = None
+          cloudlog.exception("carrot navi widget unavailable")
+        try:
+          from openpilot.starpilot.ui.onroad_carrot_hud import render_carrot_hud
+        except Exception:
+          render_carrot_hud = None
+          cloudlog.exception("carrot hud card unavailable")
+
+        try:
+          from openpilot.starpilot.ui.onroad_lead_distance import render_lead_distance
+        except Exception:
+          render_lead_distance = None
+          cloudlog.exception("lead distance card unavailable")
+
+        overlay_failure_logged: dict[str, float] = {}
+
+        overlay_cpu: dict[str, float] = {}
+        overlay_stats = {"frames": 0, "since": time.monotonic()}
+
+        def overlay_timing_report():
+          # Local diagnostic (2026-12-08): average CPU ms per frame for each custom overlay, once a minute.
+          try:
+            overlay_stats["frames"] += 1
+            now = time.monotonic()
+            if now - overlay_stats["since"] >= 60.0:
+              frames = max(overlay_stats["frames"], 1)
+              parts = ", ".join(f"{k} {1000.0 * v / frames:.2f}" for k, v in sorted(overlay_cpu.items(), key=lambda kv: -kv[1]))
+              cloudlog.warning(f"overlay cpu ms/frame over {frames} frames: {parts}")
+              overlay_cpu.clear()
+              overlay_stats["frames"], overlay_stats["since"] = 0, now
+          except Exception:
+            pass
+
+        def run_overlay(name, draw, *args):
+          # One bad NDA frame must not take down the driving UI or flood the log (at most one entry per minute).
+          started = time.process_time()
+          try:
+            draw(*args)
+          except Exception:
+            now = time.monotonic()
+            if now - overlay_failure_logged.get(name, -1e9) >= 60.0:
+              overlay_failure_logged[name] = now
+              cloudlog.exception(f"{name} overlay failed")
+          finally:
+            overlay_cpu[name] = overlay_cpu.get(name, 0.0) + (time.process_time() - started)
 
         def large_overlays(rect, state):
+          overlay_timing_report()
+          started = time.process_time()
           camera_owner.render_model_source_layer(rect)
-          render_traffic_signal(self.fonts, rect, ui_state.sm)
+          overlay_cpu["model source layer"] = overlay_cpu.get("model source layer", 0.0) + (time.process_time() - started)
+          run_overlay("traffic signal", render_traffic_signal, self.fonts, rect, ui_state.sm)
+          if render_speed_camera is not None:
+            run_overlay("speed camera widget", render_speed_camera, self.fonts, rect, ui_state.sm, state)
+          if render_carrot_navi is not None:
+            run_overlay("carrot navi widget", render_carrot_navi, self.fonts, rect, state)
+          if render_carrot_hud is not None:
+            run_overlay("carrot hud card", render_carrot_hud, self.fonts, rect, ui_state.sm, state)
+          if render_lead_distance is not None:
+            run_overlay("lead distance card", render_lead_distance, self.fonts, rect, ui_state.sm, state)
         self.view.onroad.extra_overlays = large_overlays
     except Exception:
       self.fonts.close()

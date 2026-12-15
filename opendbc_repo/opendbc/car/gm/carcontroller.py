@@ -187,6 +187,17 @@ def bolt_pedal_fraction(accel: float, speed: float, paddle_pressed: bool, *, cru
   return float(min(command, ceiling))
 
 
+def bolt_full_regen_stop_speed(fingerprint, orientation_ned) -> float:
+  """Speed below which a requested stop gets full regen (no pedal). Earlier on a downhill, where easing off lets the car creep."""
+  try:
+    pitch = float(orientation_ned[1]) if len(orientation_ned) == 3 else 0.0
+  except (TypeError, ValueError, IndexError):
+    pitch = 0.0
+  if fingerprint != CAR.CHEVROLET_BOLT_CC_2018_2021 or not math.isfinite(pitch):
+    return .25
+  return float(np.interp(-pitch, [.025, .045], [.25, .8]))
+
+
 def bolt_pedal_slew(target: float, steady: float, accel: float, speed: float) -> float:
   urgency = float(np.clip(abs(accel) / 2.0, 0.0, 1.0))
   rise = np.interp(speed, [0.0, 3.0, 8.0, 20.0], [0.007, 0.012, 0.022, 0.036]) + 0.011 * urgency
@@ -196,6 +207,19 @@ def bolt_pedal_slew(target: float, steady: float, accel: float, speed: float) ->
     rise += np.interp(speed, [0.0, 4.0, 12.0, 25.0], [0.006, 0.005, 0.003, 0.002])
   fall = np.interp(speed, [0.0, 3.0, 8.0, 20.0], [0.008, 0.014, 0.026, 0.045]) + 0.015 * urgency
   return float(np.clip(target, steady - fall, steady + rise))
+
+
+# Local patch: start the no-ACC Bolt pedal ramp from just below break-away instead of 0 after a stop.
+# Logs show 0.14-0.16 does not move the car at standstill; motion begins near 0.17-0.20.
+BOLT_LAUNCH_PREFILL = 0.12
+
+
+def bolt_launch_prefill(steady: float, target: float, accel: float, speed: float, stopping: bool, driver: bool) -> float:
+  if stopping or driver or not (math.isfinite(accel) and math.isfinite(speed) and math.isfinite(target)):
+    return steady
+  if speed >= 0.25 or accel <= 0.05:
+    return steady
+  return max(steady, min(BOLT_LAUNCH_PREFILL, target))
 
 
 def bolt_acc_pedal_friction_brake(accel: float, speed: float, stopping: bool, low_speed_active: bool,
@@ -902,7 +926,8 @@ class CarController(CarControllerBase):
             self.apply_brake = 0
             self.bolt_acc_pedal_friction_low_speed_active = False
         fixed_stop = (active and is_bolt_pedal_profile(self.CP) and self.CP.carFingerprint in NO_ACC_BOLT_CAR and
-                      CS.out.vEgo < .25 and actuators.longControlState == LongCtrlState.stopping and
+                      CS.out.vEgo < bolt_full_regen_stop_speed(self.CP.carFingerprint, CC.orientationNED) and
+                      actuators.longControlState == LongCtrlState.stopping and
                       not CC.cruiseControl.resume)
         paddle_pressed = False if fixed_stop else self.update_bolt_paddle(
           actuators.accel, CS.out.aEgo, CS.out.vEgo, active and in_regen_gear)
@@ -913,6 +938,10 @@ class CarController(CarControllerBase):
           target = bolt_pedal_fraction(actuators.accel, CS.out.vEgo, paddle_pressed,
                                        cruise_trim=self.CP.carFingerprint in NO_ACC_BOLT_CAR)
           if self.pedal_active_last and not (paddle_switched and CS.out.vEgo > 1.0):
+            if self.CP.carFingerprint in NO_ACC_BOLT_CAR:
+              self.pedal_steady = bolt_launch_prefill(self.pedal_steady, target, actuators.accel, CS.out.vEgo,
+                                                      actuators.longControlState == LongCtrlState.stopping,
+                                                      CS.out.brakePressed or CS.out.gasPressed)
             self.pedal_steady = bolt_pedal_slew(target, self.pedal_steady, actuators.accel, CS.out.vEgo)
           else:
             self.pedal_steady = target
@@ -1323,6 +1352,7 @@ class CarController(CarControllerBase):
         CS.pedal_sensor_healthy and 0 < CS.pedal_sensor_ts_nanos <= now_nanos and
         now_nanos - CS.pedal_sensor_ts_nanos <= PEDAL_SENSOR_TIMEOUT_NS and
         bolt_acc_pedal_dashboard_drive_ready(CS, now_nanos) and CS.out.cruiseState.available and
+        not CS.out.brakePressed and not CS.out.regenBraking and  # canceling while braking can fault the ECM
         CS.bolt_pedal_stock_active and 0 < CS.bolt_pedal_stock_ts_nanos <= now_nanos and
         now_nanos - CS.bolt_pedal_stock_ts_nanos <= STOCK_ACC_STATUS_TIMEOUT_NS and
         (self.frame - self.last_button_frame) * DT_CTRL > .04 and
@@ -1330,8 +1360,9 @@ class CarController(CarControllerBase):
         0 <= now_nanos - CS.conventional_cancel_credit.credit_ns <= 100_000_000):
       self.last_button_frame = self.frame
       self.bolt_removed_cancel_credit_used = CS.conventional_cancel_credit.credit_ns
-      can_sends.append(gmcan.create_buttons(self.packer_pt, CanBus.POWERTRAIN,
-                                           (CS.conventional_cancel_credit.counter + 1) % 4, CruiseButtons.CANCEL))
+      idx = (CS.conventional_cancel_credit.counter + 1) % 4
+      can_sends.append(gmcan.create_shifted_cancel(CanBus.POWERTRAIN, idx) if CS.conventional_cancel_credit.shifted else
+                       gmcan.create_buttons(self.packer_pt, CanBus.POWERTRAIN, idx, CruiseButtons.CANCEL))
 
     if (self.bolt_pedal_removed and self.CP.openpilotLongitudinalControl and self.CP.carFingerprint in NO_ACC_BOLT_CAR and
         stock_steer_ready and CS.bolt_pedal_removed_stock_active and (self.frame - self.last_button_frame) * DT_CTRL > .04 and
