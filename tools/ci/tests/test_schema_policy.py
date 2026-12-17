@@ -1,12 +1,13 @@
 """Compatibility regressions the reserved-event policy must catch in CI."""
 
 import copy
+import hashlib
 import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.ci.schema_policy import read_inputs, validate
+from tools.ci.schema_policy import read_inputs, strip_fork_log_additions, validate
 
 
 class SchemaPolicyTest(unittest.TestCase):
@@ -25,12 +26,17 @@ class SchemaPolicyTest(unittest.TestCase):
     path = 'openpilot/cereal/log.capnp'
     for original, replacement in ((b'naviData @154 :NaviData;', b'naviData @155 :NaviData;'),
                                   (b'    speedDown @11;', b'    speedDown @11;\n    unreviewedAlert @12;'),
-                                  (b'    ndaCameraWarn @105;\n', b'')):
+                                  (b'    ndaCameraWarn @107;\n', b'')):
       with self.subTest(replacement=replacement):
         schemas = self.schemas.copy()
         self.assertIn(original, schemas[path])
         schemas[path] = schemas[path].replace(original, replacement)
         self.assertTrue(validate(schemas, self.policy, self.sync))
+
+  def test_stripping_fork_log_additions_matches_the_pinned_replay_schema(self):
+    from tools.ci.replay_fixture_cache import B10_LOG_SCHEMA_SHA256
+    log = self.schemas['openpilot/cereal/log.capnp'].decode()
+    self.assertEqual(hashlib.sha256(strip_fork_log_additions(log, self.policy).encode()).hexdigest(), B10_LOG_SCHEMA_SHA256)
 
   def test_other_opendbc_schemas_are_pinned(self):
     for name in ('opendbc_repo/opendbc/car/rlog.capnp', 'opendbc_repo/opendbc/car/include/c++.capnp'):
@@ -257,8 +263,11 @@ class SchemaPolicyTest(unittest.TestCase):
 
   def test_reviewed_native_enum_is_only_permitted_core_extension(self):
     path = 'opendbc_repo/opendbc/car/car.capnp'
-    self.assertEqual(self.policy['reviewed_enum_additions'], {path: {'enum': 'SafetyModel', 'field': 'teslaPreap @39;'}})
+    self.assertEqual(self.policy['reviewed_enum_additions'],
+                     {path: {'enum': 'SafetyModel', 'fields': ['teslaPreap @39;', 'leapmotor @40;']}})
     for before, after in ((b'teslaPreap @39;', b'teslaPreap @40;'),
+                          (b'leapmotor @40;', b'leapmotor @41;'),
+                          (b'leapmotor @40;', b'leapmotor @40;\n    extraFork @41;'),
                           (b'teslaPreap @39;', b'teslaPreap @39;\n    extraFork @40;'),
                           (b'teslaPreap @39;', b'teslaPreap @39;\n    extraBool @62 :Bool;')):
       changed = copy.copy(self.schemas)
@@ -281,7 +290,7 @@ class SchemaPolicyTest(unittest.TestCase):
     original = b'forceStopHolding @4 :Bool;'
     self.assertIn(original, self.schemas[path])
     appended = self.schemas.copy()
-    appended[path] = appended[path].replace(original, original + b'\n  futureStatus @9 :UInt32;')
+    appended[path] = appended[path].replace(original, original + b'\n  futureStatus @10 :UInt32;')
     self.assertEqual(validate(appended, self.policy, self.sync), [])
     for replacement in (b'', b'forceStopHolding @5 :Bool;', b'forceStopHolding @4 :UInt32;',
                         b'changedHold @4 :Bool;'):

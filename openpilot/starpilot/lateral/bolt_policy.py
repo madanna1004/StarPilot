@@ -151,6 +151,11 @@ class BoltTorquePolicy:
       friction_lsf = lsf * float(np.interp(cs.vEgo, LOW_SPEED_TAME_BP, [LOW_SPEED_FRICTION_SCALE, 1.0]))
     error = raw_error * (1 + p_lsf / max(kp, 1e-3))
     friction_error = raw_error * (1 + friction_lsf / max(kp, 1e-3))
+    if self.generation == 2018:
+      # Limit feedback gain where right-curve corrections can overshoot and reverse.
+      right_curve = np.interp(cs.vEgo, [14.0, 17.0], [0.0, 1.0]) * np.interp(setpoint, [0.4, 0.8], [0.0, 1.0])
+      error *= 1.0 - 0.15 * right_curve
+      friction_error *= 1.0 - 0.15 * right_curve
     gravity_adjusted = future - roll
     ff = gravity_adjusted - parent.torque_params.latAccelOffset * fade
     ff *= np.interp(ff, [-0.05, 0.0, 0.05], [self.ff_negative, 1.0, self.ff_positive])

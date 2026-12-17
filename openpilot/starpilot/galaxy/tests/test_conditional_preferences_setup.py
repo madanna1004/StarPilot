@@ -40,7 +40,7 @@ def test_absent_car_can_save_core_conditional_choice_for_later_drive(tmp_path):
 
 def test_unsupported_car_can_save_core_but_not_use_stale_context(tmp_path):
   params, current, gateway = setup(tmp_path)
-  current.cp = NS(carFingerprint='UNSUPPORTED', openpilotLongitudinalControl=False,
+  current.cp = NS(carFingerprint='UNSUPPORTED', brand='mock', openpilotLongitudinalControl=False,
                   notCar=False, passive=False, dashcamOnly=False)
   current.raw = b'unsupported-car'
   page = gateway.page('conditional', 'session', b'generation')
@@ -65,6 +65,31 @@ def test_changed_saved_document_rejects_confirm_without_overwrite(tmp_path):
   path.write_bytes(b'{"version":2}')
   assert not gateway.confirm(intent['intent'], 'session', b'generation')
   assert path.read_bytes() == b'{"version":2}'
+
+
+def test_fixed_end_to_end_keeps_only_shared_stoplight_settings(tmp_path):
+  params, _, gateway = setup(tmp_path)
+
+  def conditions():
+    return gateway.page('conditional/cem', 'session', b'generation')
+
+  params.put_bool('ExperimentalMode', False, block=True)
+  all_labels = [row['label'] for row in conditions()['rows']]
+  assert len(all_labels) == 12
+
+  params.put_bool('ExperimentalMode', True, block=True)
+  page = conditions()
+  assert [row['label'] for row in page['rows']] == ['Stop lights', 'Model stop time']
+  index = next(i for i, row in enumerate(page['rows']) if row['label'] == 'Stop lights')
+  intent = gateway.preview(page['view'], index, 0, 'session', b'generation', value='Off')
+  assert gateway.confirm(intent['intent'], 'session', b'generation')
+
+  page = gateway.page('conditional', 'session', b'generation')
+  intent = gateway.preview(page['view'], mode_row(page), 0, 'session', b'generation', value='Automatic')
+  assert gateway.confirm(intent['intent'], 'session', b'generation')
+  assert [row['label'] for row in conditions()['rows']] == all_labels
+  document = Path(params.get_param_path('ConditionalModeConfig')).read_bytes()
+  assert not decode_preferences(document).cem.stop_lights
 
 
 def test_absent_car_numeric_intent_rejects_changed_units(tmp_path):

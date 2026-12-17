@@ -257,11 +257,13 @@ def validate(schemas, policy, sync):
       source = candidate.decode()
       pattern = rf'(enum {re.escape(reviewed["enum"])}\s*\{{)([^}}]*)(\}})'
       match = re.search(pattern, source)
-      field = reviewed['field']
-      if match is None or len(re.findall(rf'(?m)^\s*{re.escape(field)}\s*$', match[2])) != 1:
+      fields = reviewed.get('fields', [reviewed.get('field')])
+      if match is None or any(len(re.findall(rf'(?m)^\s*{re.escape(field)}\s*$', match[2])) != 1 for field in fields):
         errors.append(f'{path}: reviewed enum addition is missing or changed')
       else:
-        body = re.sub(rf'(?m)^[ \t]*{re.escape(field)}[ \t]*\n', '', match[2])
+        body = match[2]
+        for field in fields:
+          body = re.sub(rf'(?m)^[ \t]*{re.escape(field)}[ \t]*\n', '', body)
         source = source[:match.start(2)] + body + source[match.end(2):]
         candidate = source.encode()
     if sha256(candidate) != expected:
@@ -328,14 +330,24 @@ def validate(schemas, policy, sync):
   # each must appear exactly once and is removed before the upstream hash check,
   # so any other log.capnp drift still fails.
   for addition in policy.get('fork_log_additions', []):
-    text = '\n'.join(addition['lines']) + '\n'
-    if log.count(text) != 1:
+    if log.count('\n'.join(addition['lines']) + '\n') != 1:
       errors.append(f'log.capnp: reviewed fork addition is missing or ambiguous: {addition["lines"][0]}')
-    else:
-      log = log.replace(text, '')
+  log = strip_fork_log_additions(log, policy)
   if sha256(log.encode()) != policy['log_sha256']:
     errors.append('log.capnp: changes outside the permitted reserved-event aliases')
   return errors
+
+
+def strip_fork_log_additions(log, policy):
+  """Remove each reviewed fork_log_additions block that appears exactly once in log.capnp.
+
+  With no other edits, the result is byte-identical to the upstream log.capnp.
+  """
+  for addition in policy.get('fork_log_additions', []):
+    text = '\n'.join(addition['lines']) + '\n'
+    if log.count(text) == 1:
+      log = log.replace(text, '')
+  return log
 
 
 def read_inputs(root=ROOT):
