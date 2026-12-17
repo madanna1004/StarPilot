@@ -229,28 +229,40 @@ CLOCK_LIMIT_SIZE, CLOCK_LIMIT_SIZE_3 = 94, 69
 CLOCK_DIST_SIZE = 83
 CLOCK_LABEL_SIZE = 39
 CLOCK_GAP = 8.0
-HUD_CARD_TOP = 550.0
+SPEED_GAP = 8.0  # between the bottom of the current-speed widget and the sign
+TEXT_GAP = 22.0  # between the sign and its distance text
 
 
-def clock_anchor(state) -> tuple[float, float]:
-  """Sign center midway between the clock box and the HUD card (the rear-fog sign placed there is Ford only)."""
-  left, bottom = 30.0, 290.0
+def speed_anchor(state) -> tuple[float, float]:
+  """Centre x and bottom y of the current-speed widget (layout A, 2026-12-17: the sign sits right under the speed)."""
+  cx, bottom = 1080.0, 250.0
   try:
-    from openpilot.starpilot.ui.onroad_customization import ANCHOR_SHIFT, CLOCK_WIDGET, placement, widget_size
+    from openpilot.starpilot.ui.onroad_customization import ANCHOR_SHIFT, placement, widget_size
     doc = state.customization
     shift = float(getattr(state, "viewport_width", 2160.0)) - 1860.0
-    clock = placement(doc, "large", CLOCK_WIDGET)
-    _, height = widget_size(doc, "large", CLOCK_WIDGET)
-    left = float(clock["x"]) + shift * ANCHOR_SHIFT.get(CLOCK_WIDGET, 0)
-    bottom = float(clock["y"]) + height if clock["enabled"] else bottom
+    speed = placement(doc, "large", "current_speed")
+    width, height = widget_size(doc, "large", "current_speed")
+    if speed["enabled"]:
+      cx = float(speed["x"]) + shift * ANCHOR_SHIFT.get("current_speed", 0) + width / 2
+      bottom = float(speed["y"]) + height
   except Exception:
     pass
-  cy = min((bottom + HUD_CARD_TOP) / 2, HUD_CARD_TOP - CLOCK_GAP - CLOCK_SIGN_RADIUS - 4)
-  return max(left, 30.0) + 20 + CLOCK_SIGN_RADIUS, cy
+  return cx, bottom
+
+
+def sign_center(state, text_width: float) -> tuple[float, float]:
+  """Centre of the square sign; the sign and its text are centred as one group under the speed."""
+  cx, bottom = speed_anchor(state)
+  group = 2 * CLOCK_SIGN_RADIUS + TEXT_GAP + text_width
+  return cx - group / 2 + CLOCK_SIGN_RADIUS, bottom + SPEED_GAP + CLOCK_SIGN_RADIUS
 
 
 def _draw_under_clock(fonts, state, limit: float, distance: float, is_section: bool, speed_kph: float, now: float) -> None:
-  cx, cy = clock_anchor(state)
+  label = "구간 단속" if is_section else "과속 카메라"
+  dist = distance_text(distance)
+  text_width = max(fonts.measure(dist, FontRole.BOLD, CLOCK_DIST_SIZE).width,
+                   fonts.measure(label, FontRole.SEMI_BOLD, CLOCK_LABEL_SIZE).width)
+  cx, cy = sign_center(state, text_width)
   r = CLOCK_SIGN_RADIUS
   _square(cx, cy, r, SHADOW, SIGN_CORNER)
   _square(cx, cy, r - CLOCK_OUTLINE_WIDTH, ring_color(speed_kph, limit, now), SIGN_CORNER - CLOCK_OUTLINE_WIDTH)
@@ -260,10 +272,9 @@ def _draw_under_clock(fonts, state, limit: float, distance: float, is_section: b
   left, right = fonts.horizontal_ink(limit_text, FontRole.BOLD, size)
   top, bottom = fonts.vertical_ink(limit_text, FontRole.BOLD, size)
   fonts.draw(limit_text, FontRole.BOLD, size, round(cx - (left + right) / 2), round(cy - (top + bottom) / 2), BLACK)
-  x = cx + r + 22
+  x = cx + r + TEXT_GAP
   top = cy - (CLOCK_DIST_SIZE + 6 + CLOCK_LABEL_SIZE) / 2
-  _text(fonts, distance_text(distance), CLOCK_DIST_SIZE, x, top, WHITE)
-  label = "구간 단속" if is_section else "과속 카메라"
+  _text(fonts, dist, CLOCK_DIST_SIZE, x, top, WHITE)
   y = top + CLOCK_DIST_SIZE + 6
   _text(fonts, label, CLOCK_LABEL_SIZE, x, y, WHITE, FontRole.SEMI_BOLD)
 
