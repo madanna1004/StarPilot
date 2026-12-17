@@ -453,6 +453,39 @@ def draw_card(fonts, state, sm, now: float) -> None:
 
 last_rect = None  # (x, y, w, h) drawn last frame, None when hidden: onroad_alerts keeps lane-change text clear of it
 
+# Local 2026-12-17: the paddle5 05a98e7 horizon layout draws a quick-access arrow at the bottom-left corner of the road
+# (content x + 21, bottom - 61, 43 px). That is inside this card, over its MODE chip, so the shell skips the arrow while
+# the card is up. Tapping the corner still opens quick access.
+QUICK_ACCESS_ARROW = (51.0, 989.0, 43.0, 43.0)
+
+
+def covers_corner_hint() -> bool:
+  """Whether the card was drawn last frame over the spot of the quick-access arrow."""
+  if last_rect is None:
+    return False
+  x, y, w, h = last_rect
+  ax, ay, aw, ah = QUICK_ACCESS_ARROW
+  return x < ax + aw and ax < x + w and y < ay + ah and ay < y + h
+
+
+# Local 2026-12-17: paddle5 05a98e7 moved the model source (chestnut) icon to viewport - 367, 920, which is inside the
+# navigation card's trip line on this layout. Keep it under the steering wheel instead, clear of the map below.
+MODEL_SOURCE_SCALE = 0.5  # upstream 104/180; a little smaller so it fits between the wheel and the map
+MODEL_SOURCE_Y = 303.0
+MODEL_SOURCE_FROM_RIGHT = 175.0
+
+
+def model_source_origin(viewport_width: float) -> tuple[float, float]:
+  """Screen point of the icon centre (the icon is drawn centred on the local origin)."""
+  return float(viewport_width) - MODEL_SOURCE_FROM_RIGHT, MODEL_SOURCE_Y
+
+
+def model_source_box(viewport_width: float, icon_w: float = 225.0, icon_h: float = 132.0) -> tuple[float, float, float, float]:
+  """Screen box of the icon (widest artwork), for layout checks."""
+  cx, cy = model_source_origin(viewport_width)
+  s = MODEL_SOURCE_SCALE
+  return cx + (90.0 - icon_w) * s, cy - icon_h / 2 * s, icon_w * s, icon_h * s
+
 
 def render_carrot_hud(fonts, content, sm, state=None) -> None:
   global last_rect

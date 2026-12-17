@@ -50,6 +50,15 @@ from openpilot.starpilot.ui.presentation import BitmapFonts, FontRole, Profile
 from openpilot.starpilot.conditional_mode.policy import ModeChoice
 
 
+def _carrot_hud_covers_corner() -> bool:
+  """Local: the Carrot HUD card sits in the bottom-left corner where the horizon quick-access arrow is drawn."""
+  try:
+    from openpilot.starpilot.ui import onroad_carrot_hud
+    return onroad_carrot_hud.covers_corner_hint()
+  except Exception:
+    return False
+
+
 CameraLayer = Callable[[rl.Rectangle, OnroadState], None]
 OverlayLayer = Callable[[rl.Rectangle, OnroadState], None]
 PipLayer = Callable[[rl.Rectangle, OnroadState], None]
@@ -558,7 +567,8 @@ class OnroadView:
       render_live_sidebar(self.fonts, rl.Rectangle(width, 0, SIDEBAR_WIDTH, height), state.developer_metrics)
     # Projection has its own permanent escape control in this corner; the native
     # favorite-menu hint would overlap it and does not control projected input.
-    if not self.projection_viewport and not state.quick_select_open and state.alert.size == AlertSize.NONE:
+    if (not self.projection_viewport and not state.quick_select_open and state.alert.size == AlertSize.NONE and
+        not _carrot_hud_covers_corner()):  # local: the arrow would sit on the HUD card's MODE chip
       render_corner_hint(content, cache=self._corner_cache, horizon_layout=state.horizon_layout)
     label = status_label(state)
     if label is not None:
