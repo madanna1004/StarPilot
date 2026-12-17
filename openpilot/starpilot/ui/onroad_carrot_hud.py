@@ -476,10 +476,15 @@ def covers_corner_hint() -> bool:
 
 
 # Local 2026-12-17: paddle5 05a98e7 moved the model source (chestnut) icon to viewport - 367, 920, which is inside the
-# navigation card's trip line on this layout. Keep it under the steering wheel instead, clear of the map below.
-MODEL_SOURCE_SCALE = 0.5  # upstream 104/180; a little smaller so it fits between the wheel and the map
-MODEL_SOURCE_Y = 303.0
-MODEL_SOURCE_FROM_RIGHT = 175.0
+# navigation card's trip line on this layout. It sits left of the steering wheel, level with it (the user's choice), so
+# the map below can grow up to the wheel.
+MODEL_SOURCE_SCALE = 0.5  # upstream 104/180
+MODEL_SOURCE_Y = 171.0  # the wheel's centre height
+MODEL_SOURCE_FROM_RIGHT = 324.0  # icon right edge 8 px left of the wheel widget box (its ink is 44 px further right)
+
+# Saved large-layout spot of the map (the user's choice, 2026-12-17): 710 x 458 from under the wheel down to the
+# navigation card, about 1.6 times the old 560 x 360. On screen x is 300 more on the 2160 viewport (anchor shift 1).
+NAV_MAP_PLACEMENT = {"x": 1080, "y": 240, "width": 710, "height": 458}
 
 
 def model_source_origin(viewport_width: float) -> tuple[float, float]:

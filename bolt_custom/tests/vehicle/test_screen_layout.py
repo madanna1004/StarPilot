@@ -15,7 +15,7 @@ SHIFT = VIEWPORT - oc.ROAD_BASE_WIDTH
 LAYOUT = {"current_speed": {"x": 640, "y": 30, "enabled": True, "scale": 100, "opacity": 0},
           "clock": {"x": -120, "y": 30, "enabled": True},
           "steering_wheel": {"x": 1589, "y": 75, "enabled": True, "size": 192},
-          "nav_map": {"x": 1230, "y": 338, "enabled": True, "width": 560, "height": 360, "opacity": 50},
+          "nav_map": {**hud.NAV_MAP_PLACEMENT, "enabled": True, "opacity": 50},
           "nav_card": {"x": 1230, "y": 708, "enabled": True},
           "driver_monitor": {"x": hud.DM_PLACEMENT[0], "y": hud.DM_PLACEMENT[1], "enabled": True, "size": 128}}
 
@@ -24,6 +24,7 @@ QUICK_ACCESS = hud.QUICK_ACCESS_ARROW
 CENTRE_LANES = (682.0, 692.0, 594.0, 154.0)
 LEAD_DISTANCE = (690.0, 495.0, 430.0, 180.0)
 CLOCK_BOX = (79.0, 53.0, 416.0, 214.0)  # the user's preferred clock size: must not change
+CEM_GAUGE = (1402.0, 76.0, 250.0, 149.0)
 
 
 def document():
@@ -117,24 +118,62 @@ class TestClockKept(unittest.TestCase):
     self.assertFalse(overlap(CLOCK_BOX, hud.DRAWN))
 
 
+def wheel_box(doc):
+  cx, cy = horizon_wheel_center(state(doc))
+  size = oc.widget_size(doc, Profile.LARGE, "steering_wheel")[0]
+  return cx - size / 2, cy - size / 2, size, size
+
+
+def wheel_ink(doc):
+  """The drawn wheel: 104 px of the 192 px widget box (measured), plus a few px of margin."""
+  cx, cy = horizon_wheel_center(state(doc))
+  half = 0.3 * oc.widget_size(doc, Profile.LARGE, "steering_wheel")[0]
+  return cx - half, cy - half, 2 * half, 2 * half
+
+
+def map_box(doc):
+  m = doc["layouts"]["large"]["nav_map"]
+  return m["x"] + SHIFT, m["y"], m["width"], m["height"]
+
+
 class TestModelSourceIcon(unittest.TestCase):
-  def test_clear_of_wheel_map_and_nav_card(self):
+  def test_left_of_the_wheel_and_level_with_it(self):
+    doc = document()
+    x, y, w, h = hud.model_source_box(VIEWPORT)
+    wx, wy, ws, _ = wheel_box(doc)
+    self.assertLessEqual(x + w, wx)
+    self.assertGreater(x + w, wx - 30)  # right beside it
+    self.assertAlmostEqual(y + h / 2, wy + ws / 2, delta=4)
+
+  def test_clear_of_neighbours(self):
     doc = document()
     box = hud.model_source_box(VIEWPORT)
-    cx, cy = horizon_wheel_center(state(doc))
-    size = oc.widget_size(doc, Profile.LARGE, "steering_wheel")[0]
-    wheel = (cx - size / 2, cy - size / 2, size, size)
-    m = doc["layouts"]["large"]["nav_map"]
-    nav_map = (m["x"] + SHIFT, m["y"], m["width"], m["height"])
-    self.assertFalse(overlap(box, wheel), (box, wheel))
-    self.assertFalse(overlap(box, nav_map), (box, nav_map))
-    self.assertLess(box[1] + box[3], doc["layouts"]["large"]["nav_card"]["y"])
+    for other in (wheel_box(doc), map_box(doc), CEM_GAUGE):
+      with self.subTest(other=other):
+        self.assertFalse(overlap(box, other))
 
   def test_on_screen(self):
     x, y, w, h = hud.model_source_box(VIEWPORT)
     self.assertGreaterEqual(x, 30)
     self.assertLessEqual(x + w, VIEWPORT - 30)
     self.assertGreaterEqual(y, 30)
+
+
+class TestBiggerMap(unittest.TestCase):
+  def test_saved_spot_is_valid_and_bigger(self):
+    doc = document()
+    m = doc["layouts"]["large"]["nav_map"]
+    self.assertEqual({k: m[k] for k in hud.NAV_MAP_PLACEMENT}, hud.NAV_MAP_PLACEMENT)  # not clamped by the layout rules
+    self.assertGreaterEqual(m["width"] * m["height"], 1.5 * 560 * 360)
+
+  def test_clear_of_neighbours(self):
+    doc = document()
+    box = map_box(doc)
+    self.assertLessEqual(box[0] + box[2], VIEWPORT - 30)
+    self.assertLess(box[1] + box[3], doc["layouts"]["large"]["nav_card"]["y"])
+    for other in (wheel_ink(doc), CEM_GAUGE, sign_box(doc, 330.0), LEAD_DISTANCE, CENTRE_LANES):
+      with self.subTest(other=other):
+        self.assertFalse(overlap(box, other))
 
 
 if __name__ == "__main__":
