@@ -6,7 +6,7 @@ from openpilot.selfdrive.controls.radard import get_RadarState_from_vision
 from openpilot.starpilot.model_geometry import STANDSTILL_RELEASE_SPEED_MPS
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.starpilot.conditional_mode.projection import _standstill_path_extent
-from openpilot.starpilot.conditional_mode.stop import FROZEN_RAW_STOP_DISTANCE_M, STOP_MODEL_RELEASE_MARGIN_M
+from openpilot.starpilot.conditional_mode.stop import STOP_MODEL_RELEASE_MARGIN_M
 
 SOURCES = ('carState', 'carControl', 'controlsState', 'selfdriveState', 'radarState', 'modelV2')
 MAX_AGE_NS = 150_000_000
@@ -14,6 +14,11 @@ CLEAR_DWELL_NS = 500_000_000
 MIN_TURN_PATH_M = 45.0
 MIN_TURN_FORWARD_M = 36.0
 MIN_TURN_LEAD_GAP_M = 4.0
+# Local Bolt patch (2026-12-09): at a standstill the model's path extent was 47-50 m when the lead left, so the
+# old 50+4 m need never passed. A departing, matched lead already proves the path; 45 m is still required.
+LEAD_RELEASE_EXTENT_M = 45.0
+# Local Bolt patch: L (one-pedal) is a forward drive gear too; with drive-only the hold never released in L.
+FORWARD_GEARS = (structs.CarState.GearShifter.drive, structs.CarState.GearShifter.low)
 
 
 def _supported(cp):
@@ -46,7 +51,7 @@ class StoppedLeadRelease:
                   now_ns - int(sm.recv_time[name] * 1e9) <= MAX_AGE_NS for name in SOURCES) or
           not car.canValid or car.canTimeout or car.vehicleSensorsInvalid or car.accFaulted or
           car.doorOpen or car.seatbeltUnlatched or car.regenBraking or
-          not car.standstill or car.vEgoRaw != 0. or car.gearShifter != structs.CarState.GearShifter.drive or
+          not car.standstill or car.vEgoRaw != 0. or car.gearShifter not in FORWARD_GEARS or
           not math.isfinite(car.vEgo) or abs(car.vEgo) > STANDSTILL_RELEASE_SPEED_MPS or
           car.gasPressed or car.brakePressed or not control.enabled or not control.longActive or
           not sm['selfdriveState'].enabled or sm['controlsState'].forceDecel or
@@ -64,7 +69,7 @@ class StoppedLeadRelease:
           turn_displacement = y[-1] - y[0]
           turning = (turn_displacement * (-1 if car.leftBlinker else 1) >= 3. and
                      sum(math.hypot(b - a, d - c) for a, b, c, d in zip(x, x[1:], y, y[1:], strict=False)) >= MIN_TURN_PATH_M)
-      minimum_extent = MIN_TURN_FORWARD_M if turning else FROZEN_RAW_STOP_DISTANCE_M + STOP_MODEL_RELEASE_MARGIN_M
+      minimum_extent = MIN_TURN_FORWARD_M if turning else LEAD_RELEASE_EXTENT_M  # local: 45 m (stock 50+4 m never passed)
       if extent is None or extent < max(minimum_extent, detector.commit_distance_m + STOP_MODEL_RELEASE_MARGIN_M):
         self.reset()
         return False

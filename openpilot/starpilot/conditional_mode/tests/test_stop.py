@@ -4,7 +4,9 @@ from dataclasses import replace
 import unittest
 
 from openpilot.cereal import messaging
-from openpilot.starpilot.conditional_mode.stop import StopFrame, StopLead, StopLightDetector
+import numpy as np
+
+from openpilot.starpilot.conditional_mode.stop import HIGH_SPEED_FACTOR, HIGH_SPEED_KPH, StopFrame, StopLead, StopLightDetector
 
 
 def wire_model(horizon_m: float, should_stop: bool):
@@ -85,7 +87,7 @@ class TestStopDetector(unittest.TestCase):
     for mph, seconds, adjusted in ((25., 8., 8.), (35., 8., 8.), (40., 8., 8.5),
                                    (45., 8., 9.), (60., 5., 6.), (75., 10., 9.)):
       with self.subTest(mph=mph, seconds=seconds):
-        threshold = mph * .44704 * adjusted
+        threshold = mph * .44704 * adjusted * float(np.interp(mph * .44704 * 3.6, HIGH_SPEED_KPH, HIGH_SPEED_FACTOR))
         below = StopLightDetector().step(frame(0, speed=mph * .44704, horizon=threshold - 2.501, model_time=seconds))
         above = StopLightDetector().step(frame(0, speed=mph * .44704, horizon=threshold - 2.499, model_time=seconds))
         self.assertTrue(below.model_stopping)

@@ -162,3 +162,48 @@ def nda_slc_limit(navi, v_ego_mps: float) -> float:
   """
   lookahead_s = NDA_SIGNAL_CAMERA_LOOKAHEAD_S if int(navi.camType) == 22 else NDA_CAMERA_LOOKAHEAD_S
   return nda_enforced_limit(navi, cam_max_distance_m=max(float(v_ego_mps), 0.0) * lookahead_s)[0]
+
+
+# Local Bolt patch (2026-12-09): approach braking for an NDA enforcement camera.
+# NDA (navigation DB + phone GPS) reports camera distance long: ~12 m at the camera and ~130 m for 100 m real,
+# also while stopped, so real ~= (reported - 12) / 1.18. The limit should be reached 30 m before the camera
+# when first seen at <= 60 km/h, else 60 m (loop sensors sit ~20-60 m before the pole).
+NDA_CAM_DIST_OFFSET_M = 12.0
+NDA_CAM_DIST_SCALE = 1.18
+NDA_CAM_MARGIN_SPLIT_KPH = 60.0
+NDA_CAM_MARGIN_LOW_M = 30.0
+NDA_CAM_MARGIN_HIGH_M = 60.0
+NDA_CAM_DECEL_MAX = 1.5      # m/s^2, strongest camera braking
+NDA_CAM_REACTION_S = 0.5     # braking ramps in, so plan as if it starts this much later
+NDA_CAM_SPEED_TOL_MPS = 0.3  # this close to the limit counts as reached
+NDA_CAM_ONSET_JERK = 1.0     # m/s^3, how fast the camera braking may build
+
+
+def nda_camera_real_distance(reported_m: float) -> float:
+  return max((float(reported_m) - NDA_CAM_DIST_OFFSET_M) / NDA_CAM_DIST_SCALE, 0.0)
+
+
+def nda_camera_margin(v_kph: float) -> float:
+  return NDA_CAM_MARGIN_LOW_M if v_kph <= NDA_CAM_MARGIN_SPLIT_KPH else NDA_CAM_MARGIN_HIGH_M
+
+
+def nda_camera_approach(navi, age_s: float, v_ego: float):
+  """(limit_mps, reported_m, real_m) for a camera still ahead, or None for a section, a passed rear camera or nothing."""
+  if navi is None or int(navi.active) <= 0 or bool(navi.camRearPassed):
+    return None
+  limit, dist = nda_enforced_limit(navi)
+  cam_limit, cam_dist = float(navi.camLimitSpeed), float(navi.camLimitSpeedLeftDist)
+  if limit <= 0 or limit != cam_limit or dist != cam_dist:
+    return None
+  real = nda_camera_real_distance(cam_dist) - max(float(age_s), 0.0) * max(float(v_ego), 0.0)
+  return limit / 3.6, cam_dist, max(real, 0.0)
+
+
+def nda_camera_brake(v_ego: float, limit_mps: float, real_m: float, margin_m: float) -> float:
+  """Accel (<= 0) that reaches limit_mps margin_m before the camera, or 0.0 when already slow enough."""
+  if v_ego <= limit_mps + NDA_CAM_SPEED_TOL_MPS:
+    return 0.0
+  d = real_m - margin_m - v_ego * NDA_CAM_REACTION_S
+  if d <= 1.0:  # already inside the target zone: close the remaining overspeed within ~2 s
+    return max((limit_mps - v_ego) / 2.0, -NDA_CAM_DECEL_MAX)
+  return max((limit_mps ** 2 - v_ego ** 2) / (2.0 * d), -NDA_CAM_DECEL_MAX)
