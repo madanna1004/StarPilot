@@ -42,8 +42,21 @@ CARROT_READ_EVERY_S = 0.25
 CARROT_CAM_SHOW_M = 1000.0  # a point camera shows from this far out (as the NDA sign); a section while running
 
 # Geometry on the 2160 x 1080 large screen (CarrotPilot: rect.x + 20, bottom 5 px above the content edge).
-CARD = (50.0, 550.0, 475.0, 495.0)
-ROUNDNESS = 30.0 / 495.0
+# Local 2026-12-17 (layout A, the user's choice): the card keeps only its two chip rows and sits in the bottom-left
+# corner, its bottom above the horizon quick-access arrow. The set speed left the card (the MAX number by the current
+# speed shows it); the gear chip and the following-distance bars moved to a small column right of the card.
+CARD = (50.0, 708.0, 475.0, 268.0)
+ROUNDNESS = 30.0 / 268.0
+SIDE_GAP = 18.0
+GEAR_BOX = (CARD[0] + CARD[2] + SIDE_GAP, CARD[1] + 4.0, 70.0, 80.0)  # x, y, w, h
+BARS_TOP = GEAR_BOX[1] + GEAR_BOX[3] + 10.0  # three bars, 24 px apart, widest on top
+BARS_HEIGHT = 72.0
+DM_TOP = BARS_TOP + BARS_HEIGHT + 8.0  # where the driver monitor icon (saved layout) sits, under the bars
+DRAWN = (CARD[0], CARD[1], GEAR_BOX[0] + GEAR_BOX[2] - CARD[0], CARD[3])  # card + side column
+# Saved large-layout spot of StarPilot's driver monitor icon that puts it centred under the bars: the icon's ink is
+# 68 x 92 at (x + 30, y + 17) for size 128 (measured with the layout preview, 2026-12-17). Set in the saved layout.
+DM_PLACEMENT = (514, 865)
+DM_INK = (DM_PLACEMENT[0] + 30.0, DM_PLACEMENT[1] + 17.0, 68.0, 92.0)
 PAD = 20.0
 
 MSG_TIMEOUT_S = 2.0
@@ -385,7 +398,7 @@ def _fit(fonts, text, role, size, max_width):
 
 def draw_card(fonts, state, sm, now: float) -> None:
   x0, y0, w, h = CARD
-  speed, set_text, set_active, speed_kph = speed_values(state, sm, now)
+  _, _, _, speed_kph = speed_values(state, sm, now)
   limit = limit_info(sm, now, speed_kph)
   blink = int(now * BLINK_HZ * 2) % 2 == 0
   alert = blink and camera_overspeed(sm, now)
@@ -400,22 +413,16 @@ def draw_card(fonts, state, sm, now: float) -> None:
     _text_center(fonts, label, FontRole.SEMI_BOLD, 22, cx + chip_w / 2, cy0 + 24, WHITE, shadow=False)
     _text_center(fonts, value, FontRole.BOLD, 36, cx + chip_w / 2, cy0 + 62, WHITE, shadow=False)
 
-  # Row B: speed (left), SET + gear + gap bars (right)
-  top_b = cy0 + chip_h + 15.0          # 675
-  # Local 2026-12-07: the big slot is the cruise set speed; the current speed is the top-centre widget.
-  _text_center(fonts, "SET", FontRole.SEMI_BOLD, 24, x0 + PAD + 135, top_b + 18, GRAY)
-  set_size = _fit(fonts, set_text, FontRole.BOLD, 120, 270)
-  _text_center(fonts, set_text, FontRole.BOLD, set_size, x0 + PAD + 135, top_b + 100, GREEN if set_active else GRAY)
-  right = x0 + w - PAD                 # 505
-  col = right - 150                    # 355
-  gear_y = top_b + 112
-  _box(right - 70, gear_y, 70, 80, GREEN if gear_letter(sm, now) == "D" else BOX_DARK, WHITE, 2.0, 0.25)
-  _text_center(fonts, gear_letter(sm, now), FontRole.BOLD, 52, right - 35, gear_y + 40, WHITE, shadow=False)
+  # Side column right of the card: gear chip, then the following-distance bars (layout A, 2026-12-17)
+  gx, gy, gw, gh = GEAR_BOX
+  gear = gear_letter(sm, now)
+  _box(gx, gy, gw, gh, GREEN if gear == "D" else BOX_DARK, WHITE, 2.0, 0.25)
+  _text_center(fonts, gear, FontRole.BOLD, 52, gx + gw / 2, gy + gh / 2, WHITE, shadow=False)
   bars = max(0, min(3, int(getattr(state, "personality", 1)) + 1))
   for i in range(3):
-    by = gear_y + 80 - (i + 1) * 24 + 4
+    by = BARS_TOP + BARS_HEIGHT - (i + 1) * 24 + 4
     bw = 30 + i * 14
-    _box(col + 70 - bw, by, bw, 16, GREEN if i < bars else DIM, None, roundness=0.4)
+    _box(gx + gw - bw, by, bw, 16, GREEN if i < bars else DIM, None, roundness=0.4)
 
   # Row C: mode / limit / GPS boxes
   top_c = y0 + h - PAD - 95            # 930
@@ -454,8 +461,8 @@ def draw_card(fonts, state, sm, now: float) -> None:
 last_rect = None  # (x, y, w, h) drawn last frame, None when hidden: onroad_alerts keeps lane-change text clear of it
 
 # Local 2026-12-17: the paddle5 05a98e7 horizon layout draws a quick-access arrow at the bottom-left corner of the road
-# (content x + 21, bottom - 61, 43 px). That is inside this card, over its MODE chip, so the shell skips the arrow while
-# the card is up. Tapping the corner still opens quick access.
+# (content x + 21, bottom - 61, 43 px). The card now ends above it (layout A); the shell still skips the arrow if the
+# card ever covers that spot. Tapping the corner opens quick access either way.
 QUICK_ACCESS_ARROW = (51.0, 989.0, 43.0, 43.0)
 
 
@@ -469,10 +476,15 @@ def covers_corner_hint() -> bool:
 
 
 # Local 2026-12-17: paddle5 05a98e7 moved the model source (chestnut) icon to viewport - 367, 920, which is inside the
-# navigation card's trip line on this layout. Keep it under the steering wheel instead, clear of the map below.
-MODEL_SOURCE_SCALE = 0.5  # upstream 104/180; a little smaller so it fits between the wheel and the map
-MODEL_SOURCE_Y = 303.0
-MODEL_SOURCE_FROM_RIGHT = 175.0
+# navigation card's trip line on this layout. It sits left of the steering wheel, level with it (the user's choice), so
+# the map below can grow up to the wheel.
+MODEL_SOURCE_SCALE = 0.5  # upstream 104/180
+MODEL_SOURCE_Y = 171.0  # the wheel's centre height
+MODEL_SOURCE_FROM_RIGHT = 324.0  # icon right edge 8 px left of the wheel widget box (its ink is 44 px further right)
+
+# Saved large-layout spot of the map (the user's choice, 2026-12-17): 710 x 458 from under the wheel down to the
+# navigation card, about 1.6 times the old 560 x 360. On screen x is 300 more on the 2160 viewport (anchor shift 1).
+NAV_MAP_PLACEMENT = {"x": 1080, "y": 240, "width": 710, "height": 458}
 
 
 def model_source_origin(viewport_width: float) -> tuple[float, float]:
@@ -496,5 +508,5 @@ def render_carrot_hud(fonts, content, sm, state=None) -> None:
     guard.set_visible(False)
     return
   guard.set_visible(True)
-  last_rect = CARD
+  last_rect = DRAWN
   draw_card(fonts, state, sm, now)
