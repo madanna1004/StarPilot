@@ -32,6 +32,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navi_camera import nda_camera_approach, nda_camera_brake, nda_camera_margin, NDA_CAM_ONSET_JERK
 from openpilot.selfdrive.carrot_camera import CameraSlowdown, CarrotCamera
 from openpilot.selfdrive.lead_guard import LeadGuard
+from openpilot.selfdrive.launch_confirm import HOLD_ACCEL, LaunchConfirm
 from openpilot.starpilot.longitudinal import bolt_diag  # BOLT_DIAG: logging only
 from openpilot.starpilot.navigation.intent import NAVIGATION_BRAKE_MAGNITUDE, cruise_ceiling as navigation_ceiling
 from openpilot.starpilot.navigation.slowdown import DEFAULT_SLOWDOWN_PERCENT
@@ -231,6 +232,8 @@ class LongitudinalPlanner:
     self.carrot_slowdown = CameraSlowdown()
     self.carrot_cam_log_frame = 0
     self.lead_guard = LeadGuard(CP.carFingerprint, dt)
+    self.launch_confirm = LaunchConfirm(CP.carFingerprint, dt)  # local 2026-12-17
+    self.launch_hold = False
     self.lead_guard_log_frame = 0
     self.last_curve_ceiling_status = "absent"
     self.last_curve_ceiling_applied = False
@@ -869,6 +872,16 @@ class LongitudinalPlanner:
     normal_cap = min(accel_ceiling, launch_accel_cap(v_ego))  # local: low-speed launch cap and no speeding up in a turn
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, 0. if downhill_error is not None else turn_accel_cap(
       v_ego, steer_angle_without_offset, bool(sm['carState'].leftBlinker or sm['carState'].rightBlinker), normal_cap))
+    # Local 2026-12-17: after a stop with no lead the car waits for the driver (gas tap or RES), see launch_confirm.py.
+    try:
+      launch = self.launch_confirm.step(engaged=bool(sm['carControl'].longActive), v_ego=v_ego,
+                                        lead=sm['radarState'].leadOne, car_state=sm['carState'])
+    except Exception:
+      launch = None
+    self.launch_hold = bool(launch is not None and launch.hold)
+    if self.launch_hold:
+      self.output_a_target = min(float(self.output_a_target), HOLD_ACCEL)
+      self.output_should_stop = True
 
     self.extra_boost_mps2 = 0.
     if (converge and traffic_mode is False and not boost_blocked and not self.output_should_stop and self.output_a_target > 0.):
