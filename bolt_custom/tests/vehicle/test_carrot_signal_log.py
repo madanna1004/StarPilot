@@ -1,6 +1,16 @@
 """The Carrot receiver logs the app's traffic_signal item on change, without positions; nothing else changes."""
 import json
+import sys
+import types
 import unittest
+
+try:
+  import aiohttp  # noqa: F401  (on the comma)
+except ImportError:  # CI has no aiohttp; the receiver only needs these names at import time
+  stub = types.ModuleType("aiohttp")
+  stub.WSMsgType = types.SimpleNamespace(TEXT=1)
+  stub.web = types.SimpleNamespace()
+  sys.modules["aiohttp"] = stub
 
 from openpilot.starpilot.navigation.carrot_navi_ws import CarrotNaviServer
 
