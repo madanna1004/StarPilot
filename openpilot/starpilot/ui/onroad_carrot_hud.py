@@ -28,6 +28,7 @@ import os
 import time
 
 from openpilot.common.swaglog import cloudlog
+from openpilot.starpilot.ui.onroad_card_cache import CardCache
 from openpilot.starpilot.ui.presentation import FontRole
 from openpilot.starpilot.ui.raylib import rl
 
@@ -396,18 +397,39 @@ def _fit(fonts, text, role, size, max_width):
   return size if width <= max_width else max(10, int(size * max_width / width))
 
 
-def draw_card(fonts, state, sm, now: float) -> None:
-  x0, y0, w, h = CARD
+def card_content(state, sm, now: float) -> tuple:
+  """Everything the card shows, as a hashable tuple (the card cache repaints only when it changes)."""
   _, _, _, speed_kph = speed_values(state, sm, now)
   limit = limit_info(sm, now, speed_kph)
   blink = int(now * BLINK_HZ * 2) % 2 == 0
-  alert = blink and camera_overspeed(sm, now)
+  overspeed = camera_overspeed(sm, now)
+  chips = tuple(tuple(chip) for chip in device_chips(sm, now))
+  if limit is not None:
+    limit = tuple(limit)
+  # the blink phase only matters while something blinks
+  blinking = overspeed or any(alarm for _, _, alarm in chips) or (limit is not None and limit[0] == "CAM")
+  mode, mode_color = mode_text(state)
+  bars = max(0, min(3, int(getattr(state, "personality", 1)) + 1))
+  mode_color = (mode_color.r, mode_color.g, mode_color.b, mode_color.a)  # a plain tuple: hashable and comparable
+  return (limit, blink if blinking else False, overspeed, chips, gear_letter(sm, now), bars, mode, mode_color,
+          gps_fix(sm, now))
+
+
+def draw_card(fonts, state, sm, now: float) -> None:
+  paint_card(fonts, card_content(state, sm, now))
+
+
+def paint_card(fonts, content: tuple) -> None:
+  limit, blink, overspeed, chips, gear, bars, mode, mode_color, fix = content
+  mode_color = rl.Color(*mode_color)
+  x0, y0, w, h = CARD
+  alert = blink and overspeed
   _box(x0, y0, w, h, CARD_ALERT if alert else CARD_FILL, WHITE, 2.0, ROUNDNESS)
 
   # Row A: device chips (3 x 135 x 90)
   chip_w, chip_h, chip_gap = 135.0, 90.0, 15.0
   cy0 = y0 + PAD
-  for i, (label, value, alarm) in enumerate(device_chips(sm, now)):
+  for i, (label, value, alarm) in enumerate(chips):
     cx = x0 + PAD + i * (chip_w + chip_gap)
     _box(cx, cy0, chip_w, chip_h, CHIP_RED if alarm and blink else CHIP_CLEAR, GREEN, 3.0, 0.3)
     _text_center(fonts, label, FontRole.SEMI_BOLD, 22, cx + chip_w / 2, cy0 + 24, WHITE, shadow=False)
@@ -415,10 +437,8 @@ def draw_card(fonts, state, sm, now: float) -> None:
 
   # Side column right of the card: gear chip, then the following-distance bars (layout A, 2026-12-17)
   gx, gy, gw, gh = GEAR_BOX
-  gear = gear_letter(sm, now)
   _box(gx, gy, gw, gh, GREEN if gear == "D" else BOX_DARK, WHITE, 2.0, 0.25)
   _text_center(fonts, gear, FontRole.BOLD, 52, gx + gw / 2, gy + gh / 2, WHITE, shadow=False)
-  bars = max(0, min(3, int(getattr(state, "personality", 1)) + 1))
   for i in range(3):
     by = BARS_TOP + BARS_HEIGHT - (i + 1) * 24 + 4
     bw = 30 + i * 14
@@ -427,7 +447,6 @@ def draw_card(fonts, state, sm, now: float) -> None:
   # Row C: mode / limit / GPS boxes
   top_c = y0 + h - PAD - 95            # 930
   box_w, box_h, box_gap = 135.0, 95.0, 15.0
-  mode, mode_color = mode_text(state)
   bx = x0 + PAD
   _box(bx, top_c, box_w, box_h, BOX_DARK, WHITE, 2.0, 0.25)
   _text_center(fonts, "MODE", FontRole.SEMI_BOLD, 20, bx + box_w / 2, top_c + 20, GRAY, shadow=False)
@@ -453,10 +472,12 @@ def draw_card(fonts, state, sm, now: float) -> None:
     _text_center(fonts, str(value), FontRole.BOLD, 46, bx + box_w / 2, top_c + 62, LIMIT_RED if over else WHITE, shadow=False)
 
   bx += box_w + box_gap
-  fix = gps_fix(sm, now)
   _box(bx, top_c, box_w, box_h, BOX_DARK, WHITE, 2.0, 0.25)
   _text_center(fonts, "GPS", FontRole.BOLD, 40, bx + box_w / 2, top_c + box_h / 2, GREEN if fix else GRAY, shadow=False)
 
+
+_cache = CardCache("carrot hud")
+CACHE_BOX = (DRAWN[0] - 6, DRAWN[1] - 6, DRAWN[2] + 12, DRAWN[3] + 12)  # the 2 px outline reaches past the card edge
 
 last_rect = None  # (x, y, w, h) drawn last frame, None when hidden: onroad_alerts keeps lane-change text clear of it
 
@@ -509,4 +530,5 @@ def render_carrot_hud(fonts, content, sm, state=None) -> None:
     return
   guard.set_visible(True)
   last_rect = DRAWN
-  draw_card(fonts, state, sm, now)
+  content = card_content(state, sm, now)
+  _cache.draw(content, CACHE_BOX, lambda: paint_card(fonts, content))
