@@ -283,6 +283,42 @@ class CarrotNaviServer:
         out[key] = [x if isinstance(x, (bool, int)) else str(type(x).__name__) for x in v[:16]]
     return out
 
+  # Local 2026-12-17 (SIGNAL_DIAG): the app offers a 'traffic_signal' JSON item that nothing reads yet. Log what it
+  # carries on change (at most twice a second, 2000 lines a drive) so a launch check can use it later. Position-like
+  # keys are dropped; nothing here drives the car.
+  SIGNAL_DROP = ("lat", "lon", "lng", "latitude", "longitude", "x", "y", "position", "location", "coord")
+
+  def _signal_clean(self, value, depth=0):
+    if depth > 3:
+      return None
+    if isinstance(value, dict):
+      return {str(k)[:40]: self._signal_clean(v, depth + 1) for k, v in list(value.items())[:40]
+              if not any(d == str(k).lower() or str(k).lower().endswith(d) for d in self.SIGNAL_DROP)}
+    if isinstance(value, list):
+      return [self._signal_clean(v, depth + 1) for v in value[:12]]
+    if isinstance(value, str):
+      return value[:60]
+    return value if isinstance(value, (int, float, bool)) or value is None else str(type(value).__name__)
+
+  def _signal_log(self, name: str, payload: dict) -> None:
+    try:
+      if name != "traffic_signal":
+        return
+      value = payload.get("value") if payload.get("present") is True else None
+      sig = json.dumps(self._signal_clean(value), separators=(",", ":"), sort_keys=True)[:1500]
+      now = time.monotonic()
+      last_sig, last_at, lines = getattr(self, "_signal_state", (None, 0.0, 0))
+      if sig == last_sig or now - last_at < 0.5 or lines >= 2000:
+        return
+      self._signal_state = (sig, now, lines + 1)
+      try:
+        shown = json.loads(sig)
+      except ValueError:
+        shown = sig  # cut at 1500 characters
+      self.log("info", "carrot_navi_signal " + json.dumps({"mono": round(now, 3), "value": shown}, separators=(",", ":")))
+    except Exception:
+      pass
+
   def _lane_log(self, name: str, payload: dict) -> None:
     try:
       if name not in ("lane_current", "lane_ahead"):
@@ -450,6 +486,7 @@ class CarrotNaviServer:
             payload.get("kind") != "json" or payload.get("session_id") != session):
           continue
         self._lane_log(name, payload)  # LANE_DIAG
+        self._signal_log(name, payload)  # SIGNAL_DIAG
         if name not in USED_JSON:
           continue  # required by the app's manifest check, not used by the card
         self.items[name] = payload.get("value") if payload.get("present") is True else None
