@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 from openpilot.common.swaglog import cloudlog
 from openpilot.starpilot.ui.onroad_navigation import CENTER_LANES_MIN_WIDTH, FIT_PAD, draw_center_lanes, note_card_left, steady_width
+from openpilot.starpilot.ui.onroad_card_cache import CardCache
 from openpilot.starpilot.ui.presentation import FontRole
 from openpilot.starpilot.ui.raylib import rl
 
@@ -354,6 +355,77 @@ def _hidden_by_state(state) -> bool:
   return bool(getattr(state, "reverse_driver_camera", False))
 
 
+_memo: dict = {}
+
+
+def _layout(fonts, rect, title, goal, arrived, distance, near_next, after) -> dict:
+  """Measure the card: one left-aligned text column beside the arrow, only as wide as its widest line (2026-12-11)."""
+  full_x, y, full_w, h = rect
+  scale = full_w / DEFAULT_SIZE[0]
+  pad = FIT_PAD * scale
+  header = h * .66
+  icon_size = min(122 * scale, header - 6)
+  column = pad * 2 + icon_size
+  text_max = full_w - column - pad
+  dist_size, text_size, small, chip_size = 66 * scale, 48 * scale, BOTTOM_TEXT_SIZE * scale, 28 * scale
+  has_font = _font.font is not None
+  first_w = (_font.width("도착", dist_size) if has_font else 0.) if arrived else fonts.measure(distance, FontRole.BOLD, dist_size).width
+  chip_w = label_w = 0.
+  if near_next and has_font:
+    label_w = _font.width("다음", chip_size - 4)
+    chip_w = label_w + chip_size + fonts.measure(after, FontRole.SEMI_BOLD, chip_size - 4).width + 44 * scale
+    if first_w + 18 * scale + chip_w > text_max:
+      chip_w = 0.
+  title = _font.fit(title, text_size, text_max) if title else ""
+  # the trip as two rows (time with arrival, then distance): the same letter size on a much narrower card
+  rows = goal.split(" · ") if goal else []
+  row_w = [_font.width(row, small) for row in rows]
+  chip_after = row_w[-1] if len(rows) > 1 else first_w  # the next maneuver goes beside the shortest row
+  needed = max([first_w, *row_w, _font.width(title, text_size) if title else 0, chip_after + 18 * scale + chip_w if chip_w else 0])
+  _fit["width"] = steady_width(_fit["width"] if _fit["title"] == title else None, needed)
+  _fit["title"] = title
+  w = min(full_w, column + _fit["width"] + pad + 4)
+  x = full_x + full_w - w  # the right edge stays where the card is placed
+  return {"x": x, "w": w, "scale": scale, "pad": pad, "header": header, "icon_size": icon_size, "column": column, "dist_size": dist_size,
+              "text_size": text_size, "small": small, "chip_size": chip_size, "has_font": has_font, "arrived": arrived, "distance": distance,
+              "title": title, "rows": rows, "chip_w": chip_w, "label_w": label_w, "chip_after": chip_after, "after": after}
+
+
+def _paint(fonts, lay: dict, y: float, h: float, icons) -> None:
+  x, w, scale, pad, header, icon_size = lay["x"], lay["w"], lay["scale"], lay["pad"], lay["header"], lay["icon_size"]
+  dist_size, text_size, small, chip_size = lay["dist_size"], lay["text_size"], lay["small"], lay["chip_size"]
+  rows, title, chip_w = lay["rows"], lay["title"], lay["chip_w"]
+  rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(x, y, w, h), ROUNDNESS, 12, BORDER_PX, BORDER)
+  icon, nxt = icons
+  for off, tint in ((4, SHADOW), (0, WHITE)):
+    rl.draw_texture_pro(icon, rl.Rectangle(0, 0, icon.width, icon.height),
+                        rl.Rectangle(x + pad + off, y + (header - icon_size) / 2 + off, icon_size, icon_size), rl.Vector2(0, 0), 0, tint)
+
+  tx = x + lay["column"]
+  if not lay["arrived"]:
+    _draw_shadowed(fonts, lay["distance"], FontRole.BOLD, dist_size, tx, y + 12 * scale, WHITE)
+  elif lay["has_font"]:
+    _font.draw("도착", dist_size, tx, y + 12 * scale, WHITE)
+  if title:
+    _font.draw(title, text_size, tx, y + 12 * scale + dist_size + 6 * scale, TEXT)
+  centres = (y + h - 78 * scale, y + h - 30 * scale) if len(rows) > 1 else (y + header + (h - header) / 2,)
+  for row, centre in zip(rows, centres, strict=False):
+    # centre the glyph ink on the row: Noto Sans CJK KR ink sits ~0.79 of the drawn size below the draw y
+    _font.draw(row, small, tx, centre - INK_CENTER * small * _font.scale, SUBTLE)
+  if chip_w and nxt is not None:  # the next maneuver when it follows closely
+    cx = tx + lay["chip_after"] + 18 * scale
+    cy = (centres[1] if len(rows) > 1 else y + 12 * scale + dist_size / 2 + 6 * scale) - (chip_size + 8) / 2
+    rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(cx, cy, chip_w, chip_size + 8), .5, 8, BORDER_PX, BORDER)
+    _font.draw("다음", chip_size - 4, cx + 12 * scale, cy + 6, CHIP_TEXT)
+    ix = cx + lay["label_w"] + 20 * scale
+    rl.draw_texture_pro(nxt, rl.Rectangle(0, 0, nxt.width, nxt.height), rl.Rectangle(ix, cy + 4, chip_size, chip_size),
+                        rl.Vector2(0, 0), 0, WHITE)
+    _draw_shadowed(fonts, lay["after"], FontRole.SEMI_BOLD, chip_size - 4, ix + chip_size + 8 * scale, cy + 5, CHIP_TEXT)
+
+
+_cache = CardCache("carrot navi")
+
+
 def render_carrot_navi(fonts, content, state=None) -> None:
   global last_rect
   now = time.monotonic()
@@ -369,73 +441,30 @@ def render_carrot_navi(fonts, content, state=None) -> None:
     return
   _guard.set_visible(True)
   full_x, y, full_w, h = rect
-  scale = full_w / DEFAULT_SIZE[0]
   title = headline(data)
   goal = trip_label(float(data.get("goal_distance_m", 0) or 0), float(data.get("goal_seconds", 0) or 0)) \
     if data.get("goal_distance_m", 0) > 0 else ""
   _font.scale = float(getattr(getattr(fonts, "profile", None), "font_scale", 1.0))
   if not _font.ensure(title, goal, "다음", "도착"):
     title = goal = ""  # Korean font unavailable: icon and distances only
-
-  # one left-aligned text column beside the arrow; the card is only as wide as its widest line (2026-12-11)
-  pad = FIT_PAD * scale
-  header = h * .66
-  icon_size = min(122 * scale, header - 6)
-  column = pad * 2 + icon_size
-  text_max = full_w - column - pad
   arrived = data["maneuver"] == "arrive"
-  dist_size, text_size, small, chip_size = 66 * scale, 48 * scale, BOTTOM_TEXT_SIZE * scale, 28 * scale
-  has_font = _font.font is not None
   distance = "" if arrived else distance_label(data["distance_m"])
-  first_w = (_font.width("도착", dist_size) if has_font else 0.) if arrived else fonts.measure(distance, FontRole.BOLD, dist_size).width
   gap = data.get("next_distance_m", 0) - data["distance_m"]
-  chip_w = 0.
-  if data.get("next_maneuver") and 1 < gap <= NEXT_MAX_GAP_M and not arrived and has_font:
-    label_w = _font.width("다음", chip_size - 4)
-    after = distance_label(gap)
-    chip_w = label_w + chip_size + fonts.measure(after, FontRole.SEMI_BOLD, chip_size - 4).width + 44 * scale
-    if first_w + 18 * scale + chip_w > text_max:
-      chip_w = 0.
-  title = _font.fit(title, text_size, text_max) if title else ""
-  # the trip as two rows (time with arrival, then distance): the same letter size on a much narrower card
-  rows = goal.split(" · ") if goal else []
-  row_w = [_font.width(row, small) for row in rows]
-  chip_after = row_w[-1] if len(rows) > 1 else first_w  # the next maneuver goes beside the shortest row
-  needed = max([first_w, *row_w, _font.width(title, text_size) if title else 0, chip_after + 18 * scale + chip_w if chip_w else 0])
-  _fit["width"] = steady_width(_fit["width"] if _fit["title"] == title else None, needed)
-  _fit["title"] = title
-  w = min(full_w, column + _fit["width"] + pad + 4)
-  x = full_x + full_w - w  # the right edge stays where the card is placed
+  near_next = bool(data.get("next_maneuver") and 1 < gap <= NEXT_MAX_GAP_M and not arrived)
+  after = distance_label(gap) if near_next else ""
+  # Local 2026-12-17: everything the card shows; the layout is measured and the card painted again only when it changes
+  inputs = (tuple(rect), title, goal, arrived, distance, data["maneuver"], data["modifier"], near_next, after,
+            data.get("next_maneuver"), data.get("next_modifier"), _font.scale, _font.font is not None, id(_font.font))
+  if _memo.get("inputs") != inputs:
+    _memo["layout"] = _layout(fonts, rect, title, goal, arrived, distance, near_next, after)
+    _memo["inputs"] = inputs
+  lay = _memo["layout"]
+  x, w = lay["x"], lay["w"]
   last_rect = (x, y, w, h)
   note_card_left(x)
-
-  rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(x, y, w, h), ROUNDNESS, 12, BORDER_PX, BORDER)
-  icon = _icons.get(data["maneuver"], data["modifier"])
-  for off, tint in ((4, SHADOW), (0, WHITE)):
-    rl.draw_texture_pro(icon, rl.Rectangle(0, 0, icon.width, icon.height),
-                        rl.Rectangle(x + pad + off, y + (header - icon_size) / 2 + off, icon_size, icon_size), rl.Vector2(0, 0), 0, tint)
-
-  tx = x + column
-  if not arrived:
-    _draw_shadowed(fonts, distance, FontRole.BOLD, dist_size, tx, y + 12 * scale, WHITE)
-  elif has_font:
-    _font.draw("도착", dist_size, tx, y + 12 * scale, WHITE)
-  if title:
-    _font.draw(title, text_size, tx, y + 12 * scale + dist_size + 6 * scale, TEXT)
-  centres = (y + h - 78 * scale, y + h - 30 * scale) if len(rows) > 1 else (y + header + (h - header) / 2,)
-  for row, centre in zip(rows, centres, strict=False):
-    # centre the glyph ink on the row: Noto Sans CJK KR ink sits ~0.79 of the drawn size below the draw y
-    _font.draw(row, small, tx, centre - INK_CENTER * small * _font.scale, SUBTLE)
-  if chip_w:  # the next maneuver when it follows closely
-    cx = tx + chip_after + 18 * scale
-    cy = (centres[1] if len(rows) > 1 else y + 12 * scale + dist_size / 2 + 6 * scale) - (chip_size + 8) / 2
-    rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(cx, cy, chip_w, chip_size + 8), .5, 8, BORDER_PX, BORDER)
-    _font.draw("다음", chip_size - 4, cx + 12 * scale, cy + 6, CHIP_TEXT)
-    nxt = _icons.get(data["next_maneuver"], data["next_modifier"])
-    ix = cx + label_w + 20 * scale
-    rl.draw_texture_pro(nxt, rl.Rectangle(0, 0, nxt.width, nxt.height), rl.Rectangle(ix, cy + 4, chip_size, chip_size),
-                        rl.Vector2(0, 0), 0, WHITE)
-    _draw_shadowed(fonts, after, FontRole.SEMI_BOLD, chip_size - 4, ix + chip_size + 8 * scale, cy + 5, CHIP_TEXT)
+  icons = (_icons.get(data["maneuver"], data["modifier"]),
+           _icons.get(data["next_maneuver"], data["next_modifier"]) if lay["chip_w"] else None)
+  _cache.draw(inputs, (x - 8, y - 8, w + 16, h + 16), lambda: _paint(fonts, lay, y, h, icons))
 
   # the app's lanes for the junction ahead, in the same bottom-centre place as StarPilot's own (display only)
   # any alert that would cover them has already hidden the whole card above
