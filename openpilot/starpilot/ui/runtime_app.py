@@ -262,11 +262,13 @@ class StarShellSession(TeslaSpeedActions, ModelSettingsRuntime):
         def large_overlays(rect, state):
           overlay_timing_report()
           started = time.process_time()
-          # Keep the model source's native status, fade and warning artwork (upstream placement).
-          scale = 104 / 180
+          # Keep the model source's native status, fade and warning artwork; local: placed under the
+          # steering wheel (upstream's viewport - 367, 920 lands inside our navigation card).
+          from openpilot.starpilot.ui.onroad_carrot_hud import MODEL_SOURCE_SCALE, model_source_origin
+          scale = MODEL_SOURCE_SCALE
           rl.rl_push_matrix()
           try:
-            rl.rl_translatef(state.viewport_width - 367, 920, 0)
+            rl.rl_translatef(*model_source_origin(state.viewport_width), 0)
             rl.rl_scalef(scale, scale, 1)
             camera_owner.render_model_source_layer(rl.Rectangle(-90, -66, 210, 132))
           finally:
