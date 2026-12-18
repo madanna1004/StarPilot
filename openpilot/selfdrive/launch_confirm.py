@@ -37,6 +37,7 @@ class LaunchConfirm:
   def reset(self) -> None:
     self.stopped_s = 0.0
     self.armed = False
+    self.navi_confirmed = False
     self.confirmed = False
 
   @staticmethod
@@ -73,9 +74,11 @@ class LaunchConfirm:
       return LaunchStep(False, False, False)
     if not self.armed and self.stopped_s >= ARM_AFTER_S and not close:
       self.armed = True
-    if self.armed and (self.confirm_pressed(car_state) or navi_green is True):
-      self.confirmed = True
-    if navi_green is False:
-      self.confirmed = False
-    hold = self.armed and not self.confirmed
-    return LaunchStep(hold, self.armed, self.confirmed)
+    if self.armed and self.confirm_pressed(car_state):
+      self.confirmed = True  # the driver: always wins, also over a red light from the navi
+    if self.armed:
+      # the navi (navi_signal.py): green confirms, red takes back only its own confirmation, unknown keeps it
+      self.navi_confirmed = True if navi_green is True else False if navi_green is False else self.navi_confirmed
+    confirmed = self.confirmed or self.navi_confirmed
+    hold = self.armed and not confirmed
+    return LaunchStep(hold, self.armed, confirmed)

@@ -86,7 +86,8 @@ class TestLaunchConfirm(unittest.TestCase):
     g = LaunchConfirm(BOLT, DT)
     run(g, 2.0)
     self.assertFalse(g.step(engaged=True, v_ego=0.0, lead=NO_LEAD, car_state=car(), navi_green=True).hold)
-    self.assertTrue(g.step(engaged=True, v_ego=0.0, lead=NO_LEAD, car_state=car(gas=True), navi_green=False).hold)
+    self.assertTrue(g.step(engaged=True, v_ego=0.0, lead=NO_LEAD, car_state=car(), navi_green=False).hold)
+    self.assertFalse(g.step(engaged=True, v_ego=0.0, lead=NO_LEAD, car_state=car(gas=True), navi_green=False).hold)
 
   def test_other_cars_untouched(self):
     g = LaunchConfirm("HONDA_CIVIC", DT)
@@ -94,12 +95,13 @@ class TestLaunchConfirm(unittest.TestCase):
 
 
 class TestPlannerHold(unittest.TestCase):
-  def drive(self, gas_at=None, seconds=8.0):
+  def drive(self, gas_at=None, seconds=8.0, navi=None):
     plant = Plant(speed=0.0)
     planner = plant.planner
     planner.launch_confirm = LaunchConfirm(BOLT, DT)
     update = planner.update
     state = {"t": 0.0, "clock": 500.0}
+    planner.navi_signal = NS(update=lambda now_s: navi(state["t"]) if navi else None)
 
     def clocked(sm, *a, **k):
       sm["selfdriveState"].enabled = True
@@ -126,6 +128,14 @@ class TestPlannerHold(unittest.TestCase):
     self.assertTrue(all(not r[3] for r in after))
     self.assertGreater(max(r[1] for r in after), 0.3)  # launches toward the set speed
     self.assertGreater(tapped[-1][4], 1.0)
+
+  def test_planner_goes_on_navi_green_and_stays_on_red(self):
+    red = self.drive(navi=lambda t: False)
+    self.assertLess(max(r[4] for r in red), 0.3)
+    green_at_4 = self.drive(navi=lambda t: False if t < 4.0 else True)
+    self.assertTrue(all(r[3] for r in green_at_4 if 1.5 < r[0] < 4.0))
+    self.assertTrue(all(not r[3] for r in green_at_4 if r[0] > 4.3))
+    self.assertGreater(green_at_4[-1][4], 1.0)  # launched without a gas tap
 
 
 if __name__ == "__main__":

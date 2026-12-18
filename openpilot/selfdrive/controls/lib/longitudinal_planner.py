@@ -33,6 +33,7 @@ from openpilot.selfdrive.navi_camera import nda_camera_approach, nda_camera_brak
 from openpilot.selfdrive.carrot_camera import CameraSlowdown, CarrotCamera
 from openpilot.selfdrive.lead_guard import LeadGuard
 from openpilot.selfdrive.launch_confirm import HOLD_ACCEL, LaunchConfirm
+from openpilot.selfdrive.navi_signal import NaviSignal
 from openpilot.starpilot.longitudinal import bolt_diag  # BOLT_DIAG: logging only
 from openpilot.starpilot.navigation.intent import NAVIGATION_BRAKE_MAGNITUDE, cruise_ceiling as navigation_ceiling
 from openpilot.starpilot.navigation.slowdown import DEFAULT_SLOWDOWN_PERCENT
@@ -234,6 +235,8 @@ class LongitudinalPlanner:
     self.lead_guard = LeadGuard(CP.carFingerprint, dt)
     self.launch_confirm = LaunchConfirm(CP.carFingerprint, dt)  # local 2026-12-17
     self.launch_hold = False
+    self.navi_signal = NaviSignal()  # local 2026-12-18
+    self.navi_green = None
     self.lead_guard_log_frame = 0
     self.last_curve_ceiling_status = "absent"
     self.last_curve_ceiling_applied = False
@@ -874,8 +877,13 @@ class LongitudinalPlanner:
       v_ego, steer_angle_without_offset, bool(sm['carState'].leftBlinker or sm['carState'].rightBlinker), normal_cap))
     # Local 2026-12-17: after a stop with no lead the car waits for the driver (gas tap or RES), see launch_confirm.py.
     try:
+      try:
+        self.navi_green = self.navi_signal.update(sample_now_ns / 1e9)
+      except Exception:
+        self.navi_green = None
       launch = self.launch_confirm.step(engaged=bool(sm['carControl'].longActive), v_ego=v_ego,
-                                        lead=sm['radarState'].leadOne, car_state=sm['carState'])
+                                        lead=sm['radarState'].leadOne, car_state=sm['carState'],
+                                        navi_green=self.navi_green)
     except Exception:
       launch = None
     self.launch_hold = bool(launch is not None and launch.hold)

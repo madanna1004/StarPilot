@@ -29,6 +29,7 @@ from openpilot.starpilot.navigation.carrot_bridge import (MAX_DISTANCE_M, MAX_SE
 PORT = 7714
 DISCOVERY_PORT = 7705
 PROTOCOL_VERSION = 2
+SIGNAL_FILE = "/dev/shm/carrot_signal.json"  # selfdrive/navi_signal.SIGNAL_FILE
 USED_JSON = ("guidance_current", "guidance_next", "route", "navigation_status", "vehicle", "speed", "lane_current")  # what the cards read
 # TMAP SDI types that are speed enforcement (CarrotPilot carrot_serv.py: signal/fixed/section/mobile/box/rear cameras).
 # Others (speed bumps 22, school zones, CCTV, ...) are not shown as a camera limit.
@@ -300,6 +301,26 @@ class CarrotNaviServer:
       return value[:60]
     return value if isinstance(value, (int, float, bool)) or value is None else str(type(value).__name__)
 
+  def _signal_write(self, name: str, payload: dict) -> None:
+    """Local 2026-12-18: the light ahead for selfdrive/navi_signal.py. Only the fields it reads, no positions."""
+    try:
+      if name != "traffic_signal":
+        return
+      value = payload.get("value") if payload.get("present") is True else None
+      keep = None
+      if isinstance(value, dict):
+        lights = value.get("lights") if isinstance(value.get("lights"), dict) else {}
+        keep = {"distance_m": value.get("distance_m"), "last_update_age_ms": value.get("last_update_age_ms"),
+                "lights": {k: {"on": v.get("on"), "remain_sec": v.get("remain_sec")}
+                           for k, v in list(lights.items())[:8] if isinstance(v, dict)}}
+      path = getattr(self, "signal_file", SIGNAL_FILE)
+      tmp = f"{path}.{os.getpid()}.tmp"
+      with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"mono": time.monotonic(), "value": keep}, f)
+      os.replace(tmp, path)
+    except Exception:
+      pass
+
   def _signal_log(self, name: str, payload: dict) -> None:
     try:
       if name != "traffic_signal":
@@ -487,6 +508,7 @@ class CarrotNaviServer:
           continue
         self._lane_log(name, payload)  # LANE_DIAG
         self._signal_log(name, payload)  # SIGNAL_DIAG
+        self._signal_write(name, payload)  # navi_signal.py reads it (launch after a stop)
         if name not in USED_JSON:
           continue  # required by the app's manifest check, not used by the card
         self.items[name] = payload.get("value") if payload.get("present") is True else None
