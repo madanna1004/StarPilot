@@ -1,11 +1,16 @@
-"""Large on-road screen, layout A (2026-12-17): our cards and the paddle5 05a98e7 horizon layout do not overlap."""
+"""Large on-road screen: our cards and the paddle5 05a98e7 horizon layout do not overlap, in layout A (2026-12-17)
+and in StarPilot's default layout, which the comma draws when no layout is saved (2026-12-22)."""
+import ast
+import importlib
+import inspect
 import unittest
 from types import SimpleNamespace as NS
+from unittest import mock
 
 from openpilot.starpilot.ui import onroad_carrot_hud as hud
 from openpilot.starpilot.ui import onroad_customization as oc
 from openpilot.starpilot.ui import onroad_speed_camera as cam
-from openpilot.starpilot.ui.onroad_state import horizon_wheel_center
+from openpilot.starpilot.ui.onroad_state import AlertSize, horizon_wheel_center
 from openpilot.starpilot.ui.presentation import Profile
 
 VIEWPORT = 2160.0
@@ -32,6 +37,7 @@ def document():
   for key, value in LAYOUT.items():
     if key in doc["layouts"]["large"]:
       doc["layouts"]["large"][key] = {**doc["layouts"]["large"][key], **value}
+  doc["centerSpeedDisplay"] = True  # the speed at x 640 is the centred speed display (HORIZON_CENTER_SPEED_X)
   return oc.validate_document(doc)
 
 
@@ -174,6 +180,85 @@ class TestBiggerMap(unittest.TestCase):
     for other in (wheel_ink(doc), CEM_GAUGE, sign_box(doc, 330.0), LEAD_DISTANCE, CENTRE_LANES):
       with self.subTest(other=other):
         self.assertFalse(overlap(box, other))
+
+
+# StarPilot's default layout (no OnroadCustomizations saved): ink boxes (x, y, w, h) measured from the comma UI's own
+# layout preview, 2160 x 1080, 2026-12-22.
+DEFAULT_INK = {"current_speed": (87.0, 84.0, 411.0, 190.0), "cruise_limits": (1896.0, 72.0, 184.0, 228.0),
+               "steering_wheel": (1963.0, 868.0, 104.0, 104.0), "torque_bar": (654.0, 906.0, 772.0, 123.0),
+               "following_distance": (104.0, 836.0, 88.0, 142.0), "driver_monitor": (321.0, 872.0, 70.0, 94.0)}
+
+
+def default_document():
+  return oc.validate_document(oc.default_document())
+
+
+def traffic_signal_box(lights=5):
+  from openpilot.starpilot.ui import onroad_traffic_signal as ts
+  d = 2 * ts.LIGHT_RADIUS
+  w = lights * d + (lights - 1) * ts.LIGHT_GAP
+  return 1080.0 - w / 2 - ts.PAD, 30.0 + ts.ROW_OFFSET_Y - ts.LIGHT_RADIUS - ts.PAD, w + 2 * ts.PAD, d + 2 * ts.PAD
+
+
+class TestCameraSignDefaultLayout(unittest.TestCase):
+  def test_right_under_the_speed_as_drawn(self):
+    x, y, w, h = sign_box(default_document())
+    sx, sy, sw, sh = DEFAULT_INK["current_speed"]
+    self.assertGreaterEqual(y, sy + sh)
+    self.assertLess(y - (sy + sh), 60)
+    self.assertGreaterEqual(x, 30)
+    self.assertLess(x, sx + sw)
+
+  def test_clear_of_everything_around_it(self):
+    from openpilot.starpilot.ui import onroad_carrot_navi as navi
+    doc = default_document()
+    others = [*DEFAULT_INK.items(), ("phone navi card", navi.card_rect(state(doc))), ("lead distance", LEAD_DISTANCE),
+              ("centre lanes", CENTRE_LANES), ("traffic signal", traffic_signal_box())]
+    for width in (150.0, 270.0, 330.0):
+      box = sign_box(doc, width)
+      self.assertLessEqual(box[1] + box[3], 1050)
+      for name, other in others:
+        with self.subTest(width=width, other=name):
+          self.assertFalse(overlap(box, other))
+
+
+class TestCameraSignCode(unittest.TestCase):
+  def test_every_name_it_imports_exists(self):
+    """The old spot under the speed card imported names upstream had removed: ImportError on every frame."""
+    for node in ast.walk(ast.parse(inspect.getsource(cam))):
+      if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("openpilot."):
+        module = importlib.import_module(node.module)
+        for alias in node.names:
+          with self.subTest(module=node.module, name=alias.name):
+            self.assertTrue(hasattr(module, alias.name))
+
+  def test_korean_labels_are_in_the_font_atlas_from_the_start(self):
+    from openpilot.starpilot.ui.presentation import TRANSLATIONS_DIR
+    letters = set(TRANSLATIONS_DIR.joinpath("app_ko.po").read_text(encoding="utf-8"))
+    for label in ("과속 카메라", "구간 단속"):
+      with self.subTest(label=label):
+        self.assertLessEqual(set(label), letters)
+
+
+class TestCameraSource(unittest.TestCase):
+  NDA = (60.0, 400.0, False, 50.0)
+  PHONE = (50.0, 320.0, False, 37.0)
+
+  def pick(self, nda, phone, alert=AlertSize.NONE):
+    with mock.patch.object(cam, "camera_state", return_value=nda), mock.patch.object(hud, "phone_camera", return_value=phone):
+      return cam.current_camera(NS(data={}), NS(alert=NS(size=alert), reverse_driver_camera=False), 0.0)
+
+  def test_phone_camera_when_nda_has_none(self):
+    self.assertEqual(self.pick(None, self.PHONE), self.PHONE)
+
+  def test_nda_first(self):
+    self.assertEqual(self.pick(self.NDA, self.PHONE), self.NDA)
+
+  def test_hidden_under_a_full_alert(self):
+    self.assertIsNone(self.pick(self.NDA, self.PHONE, AlertSize.FULL))
+
+  def test_nothing_when_neither_has_one(self):
+    self.assertIsNone(self.pick(None, None))
 
 
 if __name__ == "__main__":

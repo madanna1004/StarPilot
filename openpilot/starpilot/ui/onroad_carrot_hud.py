@@ -12,8 +12,8 @@ bottom left), holding:
 While an NDA camera is ahead and the car is over its limit, the card background blinks red.
 
 It replaces the separate current speed, cruise/MAX card and following distance widgets, which should be
-switched off in the layout, and it takes over the NDA camera sign (onroad_speed_camera skips its own sign
-while this card is on).
+switched off in the layout. The camera sign itself is onroad_speed_camera's, under the current speed, with or
+without this card (it also takes the phone app's cameras from here: phone_camera).
 
 Turn it on or off with ENABLED_FILE (/data/starpilot_carrot_hud/enabled). Safety:
 - Draws only through the app's Raylib binding (openpilot.starpilot.ui.raylib), never `pyray`.
@@ -162,15 +162,6 @@ def _get_guard() -> _Guard:
   if _guard is None:
     _guard = _Guard()
   return _guard
-
-
-def takes_camera_sign() -> bool:
-  """onroad_speed_camera asks this: while the card is on, the camera sign moves under the clock (and also uses the
-  phone app's cameras), since the card covers the sign's usual place under the MAX card."""
-  try:
-    return _get_guard().allowed(time.monotonic())
-  except Exception:
-    return False
 
 
 # ---------- data (pure functions, tested without a screen) ----------

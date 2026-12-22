@@ -1,9 +1,14 @@
-"""NDA (road-limit v2) speed camera widget for the large onroad view. Display only.
+"""Speed camera widget for the large onroad view. Display only.
 
-Placed under the MAX / speed-limit card, centered on the MAX column (it follows the card if it is moved in
-onroad customization): a square speed-limit sign with the camera or section limit, and the remaining
-distance in large white text below it. The ring turns amber above 85% of the limit (the threshold
-selfdrived warns at) and pulses red above the limit. A running section shows two bars before the distance.
+The camera comes from NDA (road-limit v2, naviData) or else from the phone app (TMAP through carrot_navi_ws).
+A square speed-limit sign with the camera or section limit, centred with its text under the current speed
+(follows that widget if it is moved in onroad customization), and to its right the remaining distance and
+"과속 카메라" / "구간 단속". The ring turns amber above 85% of the limit (the threshold selfdrived warns at) and
+pulses red above the limit.
+
+Local 2026-12-22: always under the current speed. Its old place under the MAX / speed-limit card raised
+ImportError on every frame once upstream dropped SOURCE_TOP / card_height from large_speed_geometry (so the sign
+never showed without the HUD card), and it lay under the phone navigation card, which is drawn after it.
 
 Safety:
 - Draws only through the app's own Raylib binding (openpilot.starpilot.ui.raylib). The standalone
@@ -13,7 +18,8 @@ Safety:
   same boot and finds the marker, the previous UI process died mid-draw, so the widget turns itself off
   until DISABLED_FILE is deleted. A marker from an earlier boot means the device lost power or rebooted
   (e.g. ignition off cuts power), which is not a widget fault, so it is just cleared.
-- Text is ASCII only (digits, "m", "km") so no fallback font is loaded while driving.
+- The Korean label's letters are all in the UI's Korean translations, so its font atlas holds them from the
+  start and no atlas rebuild happens while driving (test_screen_layout checks this).
 """
 
 import atexit
@@ -31,19 +37,6 @@ DISABLED_FILE = os.path.join(STATE_DIR, "disabled")
 
 NAVI_DATA_TIMEOUT_S = 2.0
 SHOW_DISTANCE_M = 1000.0  # show a camera from this far out; sections show while running
-
-# Layout (large profile, 2160x1080). Anchored to the MAX / speed-limit card.
-DEFAULT_CARD = (88.0, 75.0)  # stock placement of 'cruise_limits'
-MAX_CENTER_DX = 92.0         # MAX column center inside the card (draw_set_speed uses rect.x + 92)
-CARD_GAP = 30.0
-SET_STATUS_HALF_HEIGHT = 26.0  # half the OVERRIDE label height at large scale (measured ink ends ~y+240)
-SET_COLUMN_FALLBACK = 245.0    # SET column extent below the card top if the constants can't be read
-SIGN_RADIUS = 80
-RING_WIDTH = 15
-LIMIT_TEXT_SIZE = 84
-LIMIT_TEXT_SIZE_3 = 64
-DIST_TEXT_SIZE = 64
-DIST_GAP = 14
 
 WHITE = rl.Color(255, 255, 255, 255)
 BLACK = rl.Color(20, 20, 20, 255)
@@ -172,56 +165,6 @@ def ring_color(speed_kph: float, limit_kph: float, now: float):
   return RING_NORMAL
 
 
-def _card_mode(state) -> str | None:
-  """The speed card's current mode ('split', 'limit_only', 'max_only', 'hidden'), as the card itself resolves it."""
-  try:
-    from openpilot.starpilot.ui.unified_speed_presentation import resolve_unified_speed
-    return str(resolve_unified_speed(state).mode)
-  except Exception:
-    return None
-
-
-def set_column_extent() -> float:
-  """How far below the card top the SET column draws, whatever the card mode: its number and the OVERRIDE
-  status row (SET_STATUS_ROW) are placed at fixed rows, so a short 'max_only' card still draws down to here."""
-  try:
-    from openpilot.starpilot.ui.large_speed_geometry import LARGE_SIGN_SCALE
-    from openpilot.starpilot.ui.speed_limit_widget import SET_STATUS_ROW
-    return float(SET_STATUS_ROW) * LARGE_SIGN_SCALE + SET_STATUS_HALF_HEIGHT
-  except Exception:
-    return SET_COLUMN_FALLBACK
-
-
-def anchor(state) -> tuple[float, float]:
-  """Sign center: directly under the speed card as drawn right now, on the MAX column, never over the SET
-  number or its OVERRIDE status row. Falls back to the stock card position and full card height."""
-  from openpilot.starpilot.ui.large_speed_geometry import CARD_HEIGHT, GAP, SOURCE_ROW_HEIGHT, SOURCE_TOP, card_height
-  x, y = DEFAULT_CARD
-  bottom = y + CARD_HEIGHT
-  try:
-    from openpilot.starpilot.ui.onroad_customization import placement
-    doc = state.customization
-    saved = placement(doc, "large", "cruise_limits")
-    x, y = float(saved["x"]), float(saved["y"])
-    mode = _card_mode(state)
-    if mode == "hidden":
-      bottom = y  # nothing drawn: take the card's place
-    else:
-      height = card_height(mode) if mode in ("split", "limit_only", "max_only") else CARD_HEIGHT
-      if mode != "limit_only":  # SET column is drawn: clear its number and status row
-        height = max(height, set_column_extent())
-      bottom = y + height
-      if doc.get("speedSources") is True:
-        bottom = y + max(height, SOURCE_TOP) + (GAP if doc.get("speedSourcesCard") is True else 0) + SOURCE_ROW_HEIGHT
-  except Exception:
-    x, y = DEFAULT_CARD
-    bottom = y + CARD_HEIGHT
-  return x + MAX_CENTER_DX, bottom + CARD_GAP + SIGN_RADIUS
-
-
-# Local 2026-12-07: while the CarrotPilot-style HUD card is on, the sign sits under the clock, with the distance
-# and what it is ("과속 카메라" / "구간 단속") to its right. Kept above the HUD card (y 550).
-# 2026-12-10: 1.3x larger at the user's request (radius 70 -> 91), centred between the clock and the HUD card.
 CLOCK_SIGN_RADIUS = 91
 CLOCK_RING_WIDTH = 17
 CLOCK_OUTLINE_WIDTH = 5  # 2026-12-07: concentric dark outline instead of an offset shadow
@@ -234,20 +177,36 @@ TEXT_GAP = 22.0  # between the sign and its distance text
 
 
 def speed_anchor(state) -> tuple[float, float]:
-  """Centre x and bottom y of the current-speed widget (layout A, 2026-12-17: the sign sits right under the speed)."""
+  """Centre x and bottom y of the current-speed widget (layout A, 2026-12-17: the sign sits right under the speed).
+  The widget moves with the wider road only when centred (widget_anchor_shift, as the widget itself places it)."""
   cx, bottom = 1080.0, 250.0
   try:
-    from openpilot.starpilot.ui.onroad_customization import ANCHOR_SHIFT, placement, widget_size
+    from openpilot.starpilot.ui.onroad_customization import placement, widget_anchor_shift, widget_size
     doc = state.customization
     shift = float(getattr(state, "viewport_width", 2160.0)) - 1860.0
     speed = placement(doc, "large", "current_speed")
     width, height = widget_size(doc, "large", "current_speed")
     if speed["enabled"]:
-      cx = float(speed["x"]) + shift * ANCHOR_SHIFT.get("current_speed", 0) + width / 2
+      cx = float(speed["x"]) + shift * widget_anchor_shift(doc, "current_speed") + width / 2
       bottom = float(speed["y"]) + height
   except Exception:
     pass
   return cx, bottom
+
+
+def current_camera(sm, state, now: float):
+  """The camera to show, as camera_state returns it: NDA's, else the phone app's; None while a full alert or the
+  reversing camera is up."""
+  cam = camera_state(sm, now)
+  try:
+    from openpilot.starpilot.ui.onroad_carrot_hud import phone_camera, visible_for
+    if cam is None:
+      cam = phone_camera(sm, now)
+    if state is None or not visible_for(state):
+      return None
+  except Exception:
+    pass
+  return cam
 
 
 def sign_center(state, text_width: float) -> tuple[float, float]:
@@ -257,7 +216,7 @@ def sign_center(state, text_width: float) -> tuple[float, float]:
   return cx - group / 2 + CLOCK_SIGN_RADIUS, bottom + SPEED_GAP + CLOCK_SIGN_RADIUS
 
 
-def _draw_under_clock(fonts, state, limit: float, distance: float, is_section: bool, speed_kph: float, now: float) -> None:
+def _draw_under_speed(fonts, state, limit: float, distance: float, is_section: bool, speed_kph: float, now: float) -> None:
   label = "구간 단속" if is_section else "과속 카메라"
   dist = distance_text(distance)
   text_width = max(fonts.measure(dist, FontRole.BOLD, CLOCK_DIST_SIZE).width,
@@ -299,48 +258,10 @@ def render_speed_camera(fonts, content, sm, state=None) -> None:
   if not _guard.allowed(now):
     _guard.set_visible(False)
     return
-  cam = camera_state(sm, now)
-  under_clock = False
-  try:  # Local: while the CarrotPilot-style HUD card is on, the sign goes under the clock and also takes the phone's cameras
-    from openpilot.starpilot.ui.onroad_carrot_hud import phone_camera, takes_camera_sign, visible_for
-    if takes_camera_sign():
-      under_clock = True
-      if cam is None:
-        cam = phone_camera(sm, now)
-      if state is None or not visible_for(state):
-        cam = None
-  except Exception:
-    pass
+  cam = current_camera(sm, state, now)
   if cam is None:
     _guard.set_visible(False)
     return
   _guard.set_visible(True)
   limit, distance, is_section, speed_kph = cam
-  if under_clock:
-    _draw_under_clock(fonts, state, limit, distance, is_section, speed_kph, now)
-    return
-  cx, cy = anchor(state)
-
-  # speed-limit sign
-  _square(cx + 3, cy + 4, SIGN_RADIUS + 2, SHADOW, SIGN_CORNER)
-  _square(cx, cy, SIGN_RADIUS, ring_color(speed_kph, limit, now), SIGN_CORNER)
-  _square(cx, cy, SIGN_RADIUS - RING_WIDTH, WHITE, SIGN_CORNER - RING_WIDTH)
-  limit_text = str(int(round(limit)))
-  size = LIMIT_TEXT_SIZE if len(limit_text) < 3 else LIMIT_TEXT_SIZE_3
-  w = fonts.measure(limit_text, FontRole.BOLD, size).width
-  fonts.draw(limit_text, FontRole.BOLD, size, round(cx - w / 2), round(cy - size / 2), BLACK)
-
-  # remaining distance below the sign, large white text like the stock HUD
-  label = distance_text(distance)
-  label_w = fonts.measure(label, FontRole.BOLD, DIST_TEXT_SIZE).width
-  bar_w = 9.0
-  glyph_w = bar_w * 3 + 12 if is_section else 0.0
-  left = cx - (label_w + glyph_w) / 2
-  top = cy + SIGN_RADIUS + DIST_GAP
-  if is_section:
-    h = DIST_TEXT_SIZE * 0.62
-    by = top + (DIST_TEXT_SIZE - h) / 2
-    for bx in (left, left + bar_w * 2):
-      rl.draw_rectangle_rec(rl.Rectangle(float(bx + 3), float(by + 3), bar_w, float(h)), SHADOW)
-      rl.draw_rectangle_rec(rl.Rectangle(float(bx), float(by), bar_w, float(h)), WHITE)
-  _text(fonts, label, DIST_TEXT_SIZE, left + glyph_w, top, WHITE)
+  _draw_under_speed(fonts, state, limit, distance, is_section, speed_kph, now)
