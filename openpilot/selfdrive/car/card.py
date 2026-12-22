@@ -21,6 +21,7 @@ from openpilot.starpilot.car.toyota.gap_personality import enabled as dashboard_
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.carlog import carlog
 from opendbc.car.car_helpers import get_car, interfaces
+from opendbc.car.config_cache import hold_config, release_config
 from opendbc.car.gm.distance_button import GMDistanceButtons
 from opendbc.car.gm.interface import CarInterface as GMInterface
 from opendbc.car.gm.profiles import profiles_supported as gm_profiles_supported
@@ -1916,7 +1917,14 @@ class Car(VehicleKeepalive):
     if self.CP.brand == 'ford' and self.aol_card_intent is not None:
       with ford_qualification_cycle(self.CP):
         return self._step()
-    return self._step()
+    if self.CP.brand != 'gm':
+      return self._step()
+    # One cycle, one answer: the fixed car profile is checked dozens of times a cycle.
+    hold_config(self.CP)
+    try:
+      return self._step()
+    finally:
+      release_config()
 
   def _step(self):
     radar_hold = getattr(self, 'prius_radar_stop', None)

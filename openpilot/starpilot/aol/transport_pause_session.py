@@ -1,6 +1,8 @@
 """Session-scoped transport pause; no independent axis grant."""
+from opendbc.car.config_cache import held_config
 
 
+@held_config
 def cp_identity(cp):
   return (str(cp.brand), str(cp.carFingerprint), int(cp.flags), int(cp.alternativeExperience),
     bool(cp.passive), bool(cp.dashcamOnly), bool(cp.notCar),
