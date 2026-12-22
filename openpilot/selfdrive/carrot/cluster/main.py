@@ -78,6 +78,7 @@ from cluster_h264_pipeline import (
 from cluster_live import OpenpilotLiveSource
 from cluster_models import RouteOverlay, SimulatorInput
 from cluster_navi_overlay import merge_navi_overlay_state
+from cluster_parked import parked
 from cluster_profile import GcProfileHook, ProfileReporter, freeze_gc_after_init, restore_gc_after_run
 from cluster_renderer import ClusterUiRenderer
 from cluster_screens import (
@@ -1275,6 +1276,7 @@ def run_demo(
     next_display_pref_param_read = start_time
     next_clock_visibility_param_read = start_time
     next_fps_param_read = start_time + FPS_PARAM_POLL_SECONDS
+    next_parked_read = start_time
     next_profile_flag_read = start_time + PROFILE_FLAG_POLL_SECONDS
     next_brightness_param_read = start_time
     next_screen_mode_param_read = start_time
@@ -1729,6 +1731,9 @@ def run_demo(
                     profile.add_elapsed("source.cluster_screens", profile_stage)
                 else:
                     renderer.cluster_screen = None
+                    if parked(state) and now >= next_parked_read:
+                        next_parked_read = now + 1.0
+                        renderer.parked_readings = live_source.parked_readings()
                 profile.add_samples(live_source.profile_samples())
                 profile.add_elapsed("source.live_update", profile_stage)
             elif input_mode == "navi" and navi_source is not None:

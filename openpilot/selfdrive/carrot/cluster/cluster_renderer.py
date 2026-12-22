@@ -89,6 +89,7 @@ from cluster_config import (
 from cluster_layout2_draw import Layout2DrawMixin, release_cluster_glyphs
 from cluster_layout3_draw import Layout3DrawMixin
 from cluster_screens_draw import ScreensDrawMixin
+from cluster_parked import ParkedScreenMixin
 from cluster_models import (
     ClusterAlert,
     ClusterUiState,
@@ -1204,7 +1205,7 @@ def format_duration_ms(value: int | None) -> str:
     return f"{minutes:02d}:{seconds:02d}"
 
 
-class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin):
+class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin, ParkedScreenMixin):
     # Class defaults also keep lightweight object.__new__ render probes on the
     # original Korean/metric presentation without running the GPU-heavy init.
     language = CLUSTER_LANGUAGE_KO
@@ -1927,6 +1928,7 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin):
         self._profile_add("render.alert", profile_stage)
 
     def _close_ambient_resources(self) -> None:
+        self._close_parked_resources(rl)
         self._close_layout2_resources()
         self._close_layout3_resources()
         for name in ("_phone_media_art_texture", "_ambient_reference_texture",
@@ -9261,6 +9263,8 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin):
                     return
             except Exception as exc:
                 self._append_ambient_diag("ambient reference image failed", exc)
+            if self._draw_parked_screen(rl, state):
+                return
             self._draw_ambient_step("background", self._draw_ambient_background)
             self._draw_ambient_step("power_meter", lambda: self._draw_ambient_power_meter(state))
             self._draw_ambient_step("speed", lambda: self._draw_ambient_speed(state))
