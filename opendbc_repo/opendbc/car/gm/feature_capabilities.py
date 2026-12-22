@@ -1,6 +1,6 @@
 """Optional planner owners follow the finalized GM driving ownership."""
 
-from opendbc.car.config_cache import cached_config
+from opendbc.car.config_cache import cached_config, held_config
 from opendbc.car.gm.lateral import lane_centering_supported
 from opendbc.car.gm.suburban import stopping_decel_rate
 from opendbc.car.gm.values import (malibu_hybrid_profile, camera_acc_pedal_profile, control_flags, CAR, GMFlags, GMSafetyFlags,
@@ -16,6 +16,7 @@ def _healthy(cp) -> bool:
           len(cp.safetyConfigs) == 1 and cp.safetyConfigs[0].safetyModel == CarParams.SafetyModel.gm)
 
 
+@held_config
 def longitudinal_supported(cp) -> bool:
   """Reuse exact source-qualified control owners, including conventional cruise."""
   try:
@@ -37,6 +38,7 @@ def _longitudinal_owner(cp) -> bool:
             (control_flags(cp) == 0 and stopping_decel_rate(cp) is not None))
 
 
+@held_config
 def display_supported(cp) -> bool:
   """Stock and disabled-long sessions may observe limits without speed authority."""
   try:

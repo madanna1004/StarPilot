@@ -1,4 +1,4 @@
-from opendbc.car.config_cache import cached_config
+from opendbc.car.config_cache import cached_config, held_config
 from dataclasses import dataclass, field, replace
 from enum import Enum, IntFlag
 from math import isfinite
@@ -154,6 +154,7 @@ VOLT_ONE_PEDAL_WORDS = {start + index: word for start in (0xD100, 0xD110)
                         for index, word in enumerate(VOLT_ONE_PEDAL_BASE_WORDS)}
 
 
+@held_config
 def gm_control_word(cp: CarParams) -> int:
   word = int(cp.safetyConfigs[0].safetyParam)
   if word == 0xE900 and cp.carFingerprint == CAR.BUICK_ENVISION_SDGM:
@@ -200,6 +201,7 @@ def gm_control_word(cp: CarParams) -> int:
   return word
 
 
+@held_config
 def is_volt_one_pedal(cp: CarParams) -> bool:
   try:
     profile = camera_acc_pedal_profile(cp)
@@ -226,6 +228,7 @@ def apply_volt_one_pedal(cp: CarParams, enabled: bool, auto_hold_enabled: bool) 
     cp.safetyConfigs[0].safetyParam = (0xD110 if auto_hold_enabled else 0xD100) + VOLT_ONE_PEDAL_BASE_WORDS.index(word)
 
 
+@held_config
 def control_flags(cp: CarParams) -> int:
   """Exclude only the informational BSM bit from exact control-profile admission."""
   flags = int(cp.flags) & _GM_CONTROL_FLAGS_MASK
@@ -237,6 +240,7 @@ def control_flags(cp: CarParams) -> int:
   return flags
 
 
+@held_config
 def uses_camera_stock_controls(cp: CarParams) -> bool:
   profile = camera_acc_pedal_profile(cp)
   if profile is not None:
@@ -247,6 +251,7 @@ def uses_camera_stock_controls(cp: CarParams) -> bool:
           cp.carFingerprint == CAR.CHEVROLET_BOLT_ACC_2022_2023_PEDAL and is_bolt_pedal_profile(cp, stock_only=True))
 
 
+@held_config
 def requires_camera_state_sources(cp: CarParams) -> bool:
   hybrid = malibu_hybrid_profile(cp)
   if hybrid is not None:
@@ -260,6 +265,7 @@ def requires_camera_state_sources(cp: CarParams) -> bool:
           is_volt_camera_longitudinal(cp) or is_volt_sdgm_profile(cp, longitudinal=True))
 
 
+@held_config
 def is_bolt_euv_longitudinal(cp: CarParams) -> bool:
   """Exact factory-ACC Bolt camera-long owner; never an interceptor profile."""
   try:
@@ -273,6 +279,7 @@ def is_bolt_euv_longitudinal(cp: CarParams) -> bool:
     return False
 
 
+@held_config
 def is_volt_flashed_profile(cp: CarParams) -> bool:
   """Flashed OBD-II owners with direct longitudinal control."""
   try:
@@ -289,6 +296,7 @@ def is_volt_flashed_profile(cp: CarParams) -> bool:
     return False
 
 
+@held_config
 def is_volt_gateway_profile(cp: CarParams) -> bool:
   """Exact radar-qualified gateway owner, independently of the startup speed choice."""
   try:
@@ -311,10 +319,12 @@ def is_volt_gateway_profile(cp: CarParams) -> bool:
     return False
 
 
+@held_config
 def is_volt_gateway_longitudinal(cp: CarParams) -> bool:
   return is_volt_gateway_profile(cp) and cp.openpilotLongitudinalControl
 
 
+@held_config
 def is_lacrosse_gateway_profile(cp: CarParams) -> bool:
   """Exact ICE LaCrosse gateway owner, including its disabled longitudinal choice."""
   try:
@@ -328,6 +338,7 @@ def is_lacrosse_gateway_profile(cp: CarParams) -> bool:
     return False
 
 
+@held_config
 def is_gm_auto_hold(cp: CarParams) -> bool:
   return (getattr(cp, 'openpilotLongitudinalControl', False) and
           (is_volt_gateway_longitudinal(cp) or is_volt_ascm_longitudinal(cp) or is_volt_camera_longitudinal(cp) or
@@ -359,6 +370,7 @@ VOLT_ASCM_OPTIONAL_FLAGS = int(GMSafetyFlags.ASCM_BRAKE_C9 | GMSafetyFlags.ASCM_
 VOLT_ASCM_ALLOWED_FLAGS = VOLT_ASCM_REQUIRED_FLAGS | VOLT_ASCM_OPTIONAL_FLAGS
 
 
+@held_config
 def is_volt_ascm_longitudinal(cp: CarParams) -> bool:
   """Admit the exact ASCM Volt longitudinal and physical interceptor configurations."""
   try:
@@ -383,6 +395,7 @@ def is_volt_ascm_longitudinal(cp: CarParams) -> bool:
     return False
 
 
+@held_config
 def is_volt_ascm_stock(cp: CarParams) -> bool:
   """Exact non-pedal ASCM Volt steering owner with factory longitudinal control."""
   try:
@@ -398,6 +411,7 @@ def is_volt_ascm_stock(cp: CarParams) -> bool:
     return False
 
 
+@held_config
 def is_volt_camera_removed(cp: CarParams, *, longitudinal=None) -> bool:
   """The exact manual Volt with PT state sources and no factory camera."""
   try:
@@ -416,6 +430,7 @@ def is_volt_camera_removed(cp: CarParams, *, longitudinal=None) -> bool:
     return False
 
 
+@held_config
 def is_volt_camera_stock(cp: CarParams) -> bool:
   """Camera-present manual stock owner, without borrowing another GM identity."""
   try:
@@ -428,6 +443,7 @@ def is_volt_camera_stock(cp: CarParams) -> bool:
     return False
 
 
+@held_config
 def is_volt_camera_longitudinal(cp: CarParams) -> bool:
   """Exact manual camera Volt development owner; stock and other topologies stay separate."""
   try:
@@ -441,6 +457,7 @@ def is_volt_camera_longitudinal(cp: CarParams) -> bool:
     return False
 
 
+@held_config
 def is_volt_sdgm_profile(cp: CarParams, *, longitudinal=False) -> bool:
   try:
     profile = camera_acc_pedal_profile(cp)
@@ -457,6 +474,7 @@ def is_volt_sdgm_profile(cp: CarParams, *, longitudinal=False) -> bool:
     return False
 
 
+@held_config
 def is_volt_sdgm_accepted_envelope(cp: CarParams) -> bool:
   return (camera_acc_pedal_profile(cp) is None and is_volt_sdgm_profile(cp, longitudinal=True) and
           gm_control_word(cp) in (0x5007, 0x5407, 0x5087, 0x5487))
@@ -477,12 +495,14 @@ def volt_sdgm_accepted_accel_max(cp: CarParams, speed: float) -> float:
     return 0.0
 
 
+@held_config
 def is_volt_longitudinal(cp: CarParams) -> bool:
   return (getattr(cp, 'openpilotLongitudinalControl', False) and
           (is_volt_gateway_longitudinal(cp) or is_volt_ascm_longitudinal(cp) or is_volt_camera_longitudinal(cp) or
           is_volt_sdgm_profile(cp, longitudinal=True) or is_volt_camera_removed(cp, longitudinal=True)))
 
 
+@held_config
 def is_volt_gateway_alternate_brake(cp: CarParams) -> bool:
   """The exact gateway Volt profile using EBCM pedal input and PT friction output."""
   return is_volt_gateway_profile(cp) and bool(gm_control_word(cp) & GMSafetyFlags.VOLT_GATEWAY_ALT_BRAKE)
@@ -887,10 +907,12 @@ DBC = CAR.create_dbc_map()
 VOLT_CC_F1_WORD = 0xC163
 
 
+@held_config
 def is_volt_cc_f1_profile(cp: CarParams) -> bool:
   return is_volt_cc_profile(cp) and bool(cp.flags & GMFlags.NO_ACCELERATOR_POS_MSG)
 
 
+@held_config
 def is_volt_cc_profile(cp: CarParams) -> bool:
   """Exact development-only conventional-cruise owner, with either startup speed choice."""
   try:
@@ -906,6 +928,7 @@ def is_volt_cc_profile(cp: CarParams) -> bool:
     return False
 
 
+@held_config
 def is_volt_cc_longitudinal(cp: CarParams) -> bool:
   return is_volt_cc_profile(cp) and cp.openpilotLongitudinalControl
 
@@ -917,6 +940,7 @@ BOLT_CC_WORDS = {
   CAR.CHEVROLET_BOLT_CC_2022_2023: (0xC130, 0xC131),
 }
 
+@held_config
 def is_bolt_cc_profile(cp):
   return (cp.brand == "gm" and cp.carFingerprint in BOLT_CC_WORDS and
           len(cp.safetyConfigs) == 1 and cp.safetyConfigs[0].safetyModel == CarParams.SafetyModel.gm and
@@ -944,6 +968,7 @@ BOLT_PEDAL_REMOVED_STOCK_WORDS = MappingProxyType({candidate: 0xE710 + index for
 _BOLT_REMOVED_SAFETY_WORDS = frozenset((*BOLT_PEDAL_REMOVED_WORDS.values(), *BOLT_PEDAL_REMOVED_STOCK_WORDS.values()))
 
 
+@held_config
 def is_bolt_pedal_removed_profile(cp, *, stock_only=False):
   words = BOLT_PEDAL_REMOVED_STOCK_WORDS if stock_only else BOLT_PEDAL_REMOVED_WORDS
   try:
@@ -959,6 +984,7 @@ def is_bolt_pedal_removed_profile(cp, *, stock_only=False):
     return False
 
 
+@held_config
 def is_bolt_pedal_profile(cp, *, stock_only=False):
   if cp.brand != 'gm' or cp.carFingerprint not in BOLT_PEDAL_WORDS:
     return False
@@ -990,6 +1016,7 @@ def _bolt_pedal_profile(cp, *, stock_only=False):
           cp.safetyConfigs[0].safetyParam == words[cp.carFingerprint])
 
 
+@held_config
 def is_bolt_present_no_acc_pedal_profile(cp, *, stock_only=False):
   """Exact camera-present conventional Bolt interceptor cancellation owner."""
   return (cp.carFingerprint in NO_ACC_BOLT_CAR and is_bolt_pedal_profile(cp, stock_only=stock_only) and
@@ -1009,6 +1036,7 @@ def is_bolt_pedal_stock_denied(cp):
 ORDINARY_ASCM_CAR = ASCM_INTERCEPT_CAR - {CAR.CHEVROLET_VOLT_ASCM}
 
 
+@held_config
 def is_ordinary_ascm_profile(cp, *, longitudinal):
   """Exact ordinary ASCM source and authority selection."""
   try:
@@ -1032,6 +1060,7 @@ def is_ordinary_ascm_profile(cp, *, longitudinal):
 
 ORDINARY_SDGM_CAR = SDGM_CAR - {CAR.CHEVROLET_VOLT_2019}
 
+@held_config
 def is_ordinary_sdgm_profile(cp, *, longitudinal):
   """Exact ordinary SDGM source and authority selection."""
   try:
@@ -1063,6 +1092,7 @@ SILVERADO_CC_STOCK_SOURCES = {
 }
 
 
+@held_config
 def is_silverado_cc_stock_profile(cp):
   """Observed conventional-cruise Silverado, without interceptor authority."""
   try:
@@ -1082,6 +1112,7 @@ ORDINARY_CC_WORD = 0xC160
 VOLT_CAMERA_CC_WORD = 0xC164
 XT5_CC_WORD = 0xC165
 
+@held_config
 def is_ordinary_cc_stock_profile(cp):
   """Conventional cruise retains the stock owner when speed control is disabled."""
   try:
@@ -1103,6 +1134,7 @@ MALIBU_CC_F1_SOURCES = {0x184: 8, 0x34A: 5, 0x348: 5, 0x1E1: 7, 0xF1: 6, 0x1C4: 
                         0x12A: 8, 0x1F1: 8, 0x17D: 6}
 
 
+@held_config
 def is_malibu_cc_f1_profile(cp):
   try:
     configs = cp.safetyConfigs
@@ -1117,6 +1149,7 @@ def is_malibu_cc_f1_profile(cp):
     return False
 
 
+@held_config
 def is_ordinary_cc_profile(cp):
   """Exact non-Volt conventional-cruise source; no pedal ownership."""
   if is_malibu_cc_f1_profile(cp):
@@ -1203,6 +1236,7 @@ def volt_camera_pedal_word(profile, auto_hold: bool, one_pedal: bool) -> int:
   return start + int(profile.radar if profile.topology in ("ascm", "sdgm") else profile.removed) * 2 + int(profile.brake_source == BrakeSource.F1)
 
 
+@held_config
 def camera_acc_pedal_profile(cp):
   try:
     if cp.brand != 'gm' or not int(cp.flags) & _GM_PEDAL_LONG_FLAG or cp.carFingerprint not in CAMERA_ACC_PEDAL_CAR:
@@ -1232,6 +1266,7 @@ def camera_acc_pedal_profile(cp):
     pass
   return None
 
+@held_config
 def is_ordinary_camera_profile(cp, *, longitudinal=False):
   try:
     return (cp.brand == 'gm' and cp.carFingerprint in ORDINARY_CAMERA_CAR and
@@ -1248,6 +1283,7 @@ def is_ordinary_camera_profile(cp, *, longitudinal=False):
     return False
 
 
+@held_config
 def is_ordinary_camera_removed(cp):
   try:
     return is_ordinary_camera_profile(cp, longitudinal=cp.openpilotLongitudinalControl) and bool(cp.flags & GMFlags.NO_CAMERA)
@@ -1259,6 +1295,7 @@ CONVENTIONAL_CC_PEDAL_WORDS = (0xC180, 0xC181)
 CONVENTIONAL_CC_PEDAL_STOCK_WORDS = (0xC186, 0xC187)
 
 
+@held_config
 def is_conventional_cc_pedal_profile(cp):
   if is_silverado_cc_pedal_profile(cp):
     return True
@@ -1282,6 +1319,7 @@ def is_conventional_cc_pedal_profile(cp):
 SILVERADO_CC_PEDAL_WORDS = ((0xC182, 0xC183), (0xC184, 0xC185))
 
 
+@held_config
 def is_silverado_cc_pedal_profile(cp):
   """Exact Silverado interceptor owner, including its distinct stock cancellation."""
   try:
@@ -1315,6 +1353,7 @@ VOLT_CC_PEDAL_PROFILES = MappingProxyType({
 })
 
 
+@held_config
 def volt_cc_pedal_profile(cp):
   try:
     if len(cp.safetyConfigs) != 1:
@@ -1354,6 +1393,7 @@ MALIBU_HYBRID_SOURCES = {0x184: 8, 0x34A: 5, 0x348: 5, 0x1E1: 7, 0x1C4: 8,
                         0x12A: 8, 0x1F1: 8, 0x17D: 6, 0xBD: 7}
 
 
+@held_config
 def malibu_hybrid_profile(cp):
   try:
     if cp.brand != 'gm' or cp.carFingerprint != CAR.CHEVROLET_MALIBU_HYBRID_CC:

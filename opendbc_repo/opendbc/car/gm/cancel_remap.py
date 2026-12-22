@@ -1,10 +1,12 @@
 """Exact optional Bolt Cancel secondary-input configuration, selected at startup."""
+from opendbc.car.config_cache import held_config
 from opendbc.car.gm.values import BOLT_PEDAL_WORDS, is_bolt_pedal_profile
 
 GM_REMAP_CANCEL_TO_DISTANCE = 64
 KEY = "RemapCancelToDistance"
 
 
+@held_config
 def supported(cp):
   try:
     return bool(cp.carFingerprint in BOLT_PEDAL_WORDS and is_bolt_pedal_profile(cp))
@@ -12,6 +14,7 @@ def supported(cp):
     return False
 
 
+@held_config
 def valid_alternative_experience(cp):
   try:
     value = int(cp.alternativeExperience)
@@ -20,6 +23,7 @@ def valid_alternative_experience(cp):
     return False
 
 
+@held_config
 def enabled(cp):
   try:
     return bool(supported(cp) and int(cp.alternativeExperience) in (64, 96))
@@ -27,6 +31,7 @@ def enabled(cp):
     return False
 
 
+@held_config
 def aol_enabled(cp):
   return valid_alternative_experience(cp) and int(cp.alternativeExperience) in (32, 96)
 

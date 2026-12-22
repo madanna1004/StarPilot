@@ -4,6 +4,7 @@ import math
 from functools import lru_cache
 
 from capnp.lib.capnp import _DynamicStructBuilder, _DynamicStructReader
+from opendbc.car.config_cache import held_config
 from opendbc.car.gm.cancel_remap import aol_enabled, valid_alternative_experience
 
 from opendbc.car.structs import CarParams
@@ -112,6 +113,7 @@ def _qualified_gm_bytes(key: bytes) -> bool:
     return _qualified_gm_uncached(cp)
 
 
+@held_config
 def qualified_gm(cp) -> bool:
   cp_type = type(cp)
   if cp_type is _DynamicStructBuilder or cp_type is _DynamicStructReader:
