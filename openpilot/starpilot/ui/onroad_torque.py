@@ -18,6 +18,24 @@ LARGE_FIT_SCALE = 0.66
 LARGE_FIT_DOWN = 25.0  # lower, so full torque stays clear of the lanes drawn above it
 LARGE_FIT_CENTER_X = 1040.0  # 1080 on screen with the saved placement, which adds 40
 LARGE_HALF_WIDTH = 600.0  # half the bar's width before scaling, at full torque
+# Local 2026-12-22: with the phone navigation card in the bottom-right corner, beside the bar (the user's layout), the bar
+# keeps one size that clears the card at its widest. Shrinking and growing with the card's text made the same torque
+# look different and left the bar under the card while it shrank. With the card above the bar, the 12-11 rule stays.
+CARD_GAP = 14.0
+BAR_TOP = 860.0  # the bar's top at full torque is ~880 on screen; a card reaching below this is beside it
+
+
+def large_fit_scale(state, center_x: float) -> tuple[float, bool]:
+  """(scale, fixed) of the large bar centred at center_x: fixed beside the phone navigation card, else smaller while a
+  wide card is shown."""
+  try:
+    from openpilot.starpilot.ui.onroad_carrot_navi import card_rect
+    x, y, _, h = card_rect(state)  # the card at its widest
+  except Exception:
+    x = y = h = None
+  if x is not None and y + h > BAR_TOP:
+    return max(0.0, min(LARGE_FIT_SCALE, (x - CARD_GAP - center_x) / LARGE_HALF_WIDTH)), True
+  return min(LARGE_FIT_SCALE, center_room(CARD_GAP) / LARGE_HALF_WIDTH), False
 
 
 class TorqueBarWidget:
@@ -89,7 +107,10 @@ class TorqueBarWidget:
     # Local 2026-12-11: comma 3 large screen keeps the user's centred, fitted bar.
     # The painter centres the arc at the content middle + 8 and hangs it from the content bottom.
     center, bottom = rect.x + rect.width / 2 + 8, rect.y + rect.height
-    scale = self._fit_filter.update(min(LARGE_FIT_SCALE, center_room(14.0) / LARGE_HALF_WIDTH))
+    target, fixed = large_fit_scale(state, LARGE_FIT_CENTER_X + dx)
+    if fixed:
+      self._fit_filter.x = target
+    scale = self._fit_filter.update(target)
     rl.rl_push_matrix()
     try:
       rl.rl_translatef(LARGE_FIT_CENTER_X + dx, bottom + dy + LARGE_FIT_DOWN, 0)

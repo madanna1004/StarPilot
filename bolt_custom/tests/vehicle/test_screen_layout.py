@@ -324,9 +324,22 @@ class TestLayout1222(unittest.TestCase):
                         ("following distance", DEFAULT_INK["following_distance"]), ("driver monitor", DEFAULT_INK["driver_monitor"])):
       with self.subTest(other=name):
         self.assertFalse(overlap((x, y, w, h), other))
-    # The card is only as wide as its text; at its widest (a long name) its left edge reaches the torque bar's tip.
-    tx, _, tw, _ = DEFAULT_INK["torque_bar"]
-    self.assertLessEqual(tx + tw - x, 24)
+
+  def test_torque_bar_centred_and_one_size_clear_of_the_card(self):
+    from openpilot.starpilot.ui import onroad_carrot_navi as navi
+    from openpilot.starpilot.ui import onroad_torque as tq
+    doc = layout_1222()
+    centre = tq.LARGE_FIT_CENTER_X + oc.offset(doc, "large", "torque_bar")[0]
+    self.assertEqual(centre, VIEWPORT / 2)
+    scale, fixed = tq.large_fit_scale(state(doc), centre)
+    self.assertTrue(fixed)  # one size, whether the card is up or how wide its text is
+    self.assertGreater(scale, 0.5)
+    widest_left = navi.card_rect(state(doc))[0]
+    self.assertLessEqual(centre + scale * tq.LARGE_HALF_WIDTH + tq.CARD_GAP, widest_left + 0.5)
+
+  def test_torque_bar_keeps_the_12_11_rule_with_the_card_above_it(self):
+    from openpilot.starpilot.ui import onroad_torque as tq
+    self.assertFalse(tq.large_fit_scale(state(default_document()), tq.LARGE_FIT_CENTER_X)[1])
 
   def test_restore_script_names_exist(self):
     spec = importlib.util.spec_from_file_location("restore_layout", LAYOUT_FILE.with_name("restore_layout.py"))

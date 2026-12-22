@@ -2,7 +2,8 @@
 StarPilot's default layout, as it did when the 12-17 layout was lost.
 
   clock (24 h, with date) top left, speed-limit card right of it, current speed centred at the top,
-  steering wheel top right, phone (TMAP) navigation card bottom right; StarPilot's own Mapbox card off.
+  steering wheel top right, phone (TMAP) navigation card bottom right; StarPilot's own Mapbox card off;
+  torque bar centred (x 467; its size beside the card is set in onroad_torque.large_fit_scale).
 
 Run on the comma while parked:
   cd /data/openpilot && PYTHONPATH=/data/openpilot /usr/local/venv/bin/python bolt_custom/layout/restore_layout.py
