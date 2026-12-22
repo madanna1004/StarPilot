@@ -50,7 +50,7 @@ def test_hud_process_is_registered():
     def __init__(self, value):
       self.value = value
 
-    def get_int(self, key):
+    def get(self, key, block=False, return_default=False):
       assert key == "ClusterHud"
       if isinstance(self.value, Exception):
         raise self.value
@@ -90,3 +90,30 @@ def test_no_direct_isonroad_reads_left():
 def test_cluster_library_builds_on_starpilot_arch():
   assert "'openpilot/selfdrive/carrot/cluster/SConscript'" in (REPO / "SConstruct").read_text(encoding="utf-8")
   assert "comma_arm64" in (CLUSTER / "SConscript").read_text(encoding="utf-8")
+
+
+def test_params_compat_adds_typed_int_and_float_reads():
+  from openpilot.selfdrive.carrot.starpilot_compat import install_params_compat
+
+  class StarPilotParams:
+    values = {"ClusterHudFps": 10, "Ratio": 1.5, "Blank": None}
+
+    def get(self, key, block=False, return_default=False):
+      return self.values[key]
+
+  install_params_compat(StarPilotParams)
+  p = StarPilotParams()
+  assert p.get_int("ClusterHudFps") == 10
+  assert p.get_float("Ratio") == 1.5
+  assert p.get_int("Blank") == 0 and p.get_float("Blank") == 0.0
+
+  class CarrotParams:
+    def get_int(self, key):
+      return 7
+
+  install_params_compat(CarrotParams)
+  assert CarrotParams().get_int("x") == 7  # an existing get_int is kept
+
+
+def test_vehicle_slot_keys_registered():
+  assert {f"ClusterHudVehicleSlot{n}" for n in range(1, 5)} <= registered_keys()

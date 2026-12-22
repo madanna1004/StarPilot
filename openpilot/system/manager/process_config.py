@@ -123,7 +123,7 @@ def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
 def cluster_hud(started: bool, params: Params, CP: car.CarParams) -> bool:
   # External cluster HUD (TURZX USB): on whenever ClusterHud is 1, parked included, as on carrotpilot.
   try:
-    return params.get_int("ClusterHud") == 1
+    return params.get("ClusterHud", return_default=True) == 1  # StarPilot's get is typed; it has no get_int
   except Exception:
     return False
 
