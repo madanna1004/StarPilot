@@ -156,6 +156,7 @@ NAVI_LIVE_PANEL_RIGHT = DESIGN_WIDTH - 4
 NAVI_LIVE_PANEL_W = 845  # user 2026-12-19: match TMAP map stream 16:9 (960x540) without crop (was 792)
 YEPPEUNI_SCENE_SCALE = 0.9  # user 2026-12-19: 3D road at 90 % in the 이쁘니 split
 YEPPEUNI_SCENE_SHIFT_X = 60.0  # design px to the right
+YEPPEUNI_SET_LABEL_SCALE = 0.8  # user 2026-12-22: the word 설정 at 80 % of the set speed number
 NAVI_LIVE_PANEL_X = NAVI_LIVE_PANEL_RIGHT - NAVI_LIVE_PANEL_W
 TRIP_REPORT_PANEL_X = NAVI_LIVE_PANEL_X
 TRIP_REPORT_PANEL_Y = 1.0
@@ -4860,11 +4861,16 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin):
             self._draw_text(str(int(state.speed_limit_kph)), cx, cy, 30.0, (20, 20, 20), anchor="center")
         # Cruise set speed and follow gap bars.
         cruise = state.cruise_kph if state.cruise_kph else None
-        cruise_text = f"설정 {cruise}" if cruise is not None else "설정 --"
+        cruise_value = str(cruise) if cruise is not None else "--"
         # 설정 text 2.5x larger (user, 2026-12-19); the gear letters were removed.
+        # The word 설정 at 80 % (user, 2026-12-22): its bottom on the number's, the number in the same font as before.
         cruise_size, cruise_y = 70.0, 314.0
+        label, label_size = "설정 ", cruise_size * YEPPEUNI_SET_LABEL_SCALE
         cruise_color = GREEN if engaged else theme.muted
-        self._draw_text(cruise_text, x0, cruise_y, cruise_size, cruise_color)
+        label_font = self._font_for_text(label)
+        self._draw_text(label, x0, cruise_y + (cruise_size - label_size) * 0.5, label_size, cruise_color, font_override=label_font)
+        label_w = self._measure_text(label, label_size, None, label_font)[0]
+        self._draw_text(cruise_value, x0 + label_w, cruise_y, cruise_size, cruise_color, font_override=label_font)
         # Follow gap as four bars under the 설정 text, clear of the 3D road edge.
         gap = 0 if state.cruise_gap is None else max(0, min(4, int(state.cruise_gap)))
         for index in range(4):
