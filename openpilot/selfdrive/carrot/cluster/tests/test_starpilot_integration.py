@@ -159,3 +159,31 @@ def test_hud_takes_tici_from_compat():
     text = path.read_text(encoding="utf-8")
     assert "openpilot.system.hardware import TICI" not in text, path.name
     assert "starpilot_compat import TICI" in text, path.name
+
+
+def test_hud_raylib_dir_goes_first_when_present():
+  import os
+  import sys
+  import tempfile
+  from openpilot.selfdrive.carrot import starpilot_compat
+
+  saved_path, saved_env = list(sys.path), os.environ.get("PYTHONPATH")
+  saved_mods = {name: sys.modules.pop(name) for name in ("raylib", "pyray") if name in sys.modules}
+  try:
+    with tempfile.TemporaryDirectory() as root:
+      assert not starpilot_compat.prefer_hud_raylib(root)  # no GPU raylib copied there
+      os.makedirs(os.path.join(root, "raylib"))
+      open(os.path.join(root, starpilot_compat.HUD_RAYLIB_BINARY), "wb").close()
+      assert starpilot_compat.prefer_hud_raylib(root)
+      assert sys.path[0] == root
+      assert os.environ["PYTHONPATH"].split(os.pathsep)[0] == root
+      sys.modules["pyray"] = object()
+      assert not starpilot_compat.prefer_hud_raylib(root)  # graphics already loaded
+  finally:
+    sys.path[:] = saved_path
+    sys.modules.pop("pyray", None)
+    sys.modules.update(saved_mods)
+    if saved_env is None:
+      os.environ.pop("PYTHONPATH", None)
+    else:
+      os.environ["PYTHONPATH"] = saved_env
