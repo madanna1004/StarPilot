@@ -1,0 +1,20 @@
+material {
+    name : car,
+    shadingModel : lit,
+    doubleSided : true,
+    parameters : [
+        { type : float3, name : baseColor }, { type : float, name : metallic }, { type : float, name : roughness },
+        { type : float, name : clearCoat }, { type : float3, name : emissive }
+    ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(materialParams.baseColor, 1.0);
+        material.metallic = materialParams.metallic;
+        material.roughness = materialParams.roughness;
+        material.clearCoat = materialParams.clearCoat;
+        material.clearCoatRoughness = 0.06;
+        material.emissive = vec4(materialParams.emissive, 0.0);
+    }
+}

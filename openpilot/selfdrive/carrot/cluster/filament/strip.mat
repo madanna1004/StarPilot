@@ -1,0 +1,17 @@
+material {
+    name : strip,
+    shadingModel : unlit,
+    blending : transparent,
+    doubleSided : true,
+    depthWrite : false,
+    requires : [ color ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        // HUD colours are display colours (blue path, red warning): only sRGB to linear, so they stay exact.
+        vec4 c = getColor();
+        vec3 lin = mix(c.rgb / 12.92, pow((c.rgb + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c.rgb));
+        material.baseColor = vec4(lin * c.a, c.a);
+    }
+}

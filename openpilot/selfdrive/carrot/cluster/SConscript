@@ -1,0 +1,4 @@
+Import('env', 'arch')
+
+if arch in ('larch64', 'comma_arm64'):  # comma_arm64 is StarPilot's name for AGNOS
+  env.SharedLibrary('carrot_gbm_cleanup', 'gbm_cleanup.c', LIBS=['dl', 'pthread'])

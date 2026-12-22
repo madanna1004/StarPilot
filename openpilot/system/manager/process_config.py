@@ -120,6 +120,14 @@ def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("NavigationEnabled")
 
 
+def cluster_hud(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # External cluster HUD (TURZX USB): on whenever ClusterHud is 1, parked included, as on carrotpilot.
+  try:
+    return params.get_int("ClusterHud") == 1
+  except Exception:
+    return False
+
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -176,6 +184,7 @@ procs = [
   PythonProcess("sentry_motion", "openpilot.starpilot.sentry_mode.runtime", sentry_motion, enabled=not PC),
   PythonProcess("vasm_monitor", "openpilot.starpilot.spot_monitor.runtime", vasm_monitor, enabled=not PC),
   PythonProcess("ui", "openpilot.selfdrive.ui.ui", always_run, restart_on_exit=True),
+  PythonProcess("carrot_cluster", "openpilot.selfdrive.carrot.cluster_autorun", cluster_hud, enabled=COMMA_HARDWARE, restart_on_exit=True),
   PythonProcess("navigationd", "openpilot.starpilot.navigation.runtime", always_run),
   PythonProcess("navtilesd", "openpilot.starpilot.navigation.navtilesd", always_run, enabled=platform.system() == "Linux"),
   PythonProcess("galaxy", "openpilot.starpilot.galaxy.managed", galaxy_local),

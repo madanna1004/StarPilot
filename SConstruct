@@ -333,6 +333,7 @@ SConscript([
   'openpilot/starpilot/models/runtime_bridge/SConscript',
   'openpilot/starpilot/ui/native/SConscript',
   'openpilot/starpilot/flm/SConscript',
+  'openpilot/selfdrive/carrot/cluster/SConscript',
 ])
 
 # Replay is also the isolated on-device viewer engine.

@@ -1,0 +1,92 @@
+"""The cluster HUD's hooks into StarPilot: param keys, the manager entry, the onroad flag and the build."""
+import ast
+import re
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+CLUSTER = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[5]
+OPENPILOT = REPO / "openpilot"
+sys.path.insert(0, str(OPENPILOT.parent))
+
+
+def registered_keys() -> set[str]:
+  return set(re.findall(r'\{"([A-Za-z0-9_]+)",\s*\{', (OPENPILOT / "common" / "params_keys.h").read_text(encoding="utf-8")))
+
+
+def literal_params_reads(path: Path) -> set[str]:
+  reads = set()
+  for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr in ("get", "get_bool", "get_int", "get_float", "put", "put_bool", "put_int", "put_nonblocking")
+        and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)
+        and node.args[0].value.startswith(("ClusterHud", "UsbGpu", "ClusterNavi", "CarrotNavi"))):
+      reads.add(node.args[0].value)
+  return reads
+
+
+def test_hud_param_keys_are_registered():
+  keys = registered_keys()
+  wanted = {"ClusterHud", "ClusterHudDisplayMode", "ClusterHudOrientation", "ClusterHudMirror", "ClusterHudFps",
+            "ClusterHudConnected", "ClusterHudTheme", "ClusterHudPanelLayout", "ShowDateTime", "UsbGpuActive"}
+  assert wanted <= keys
+  for path in [*CLUSTER.glob("*.py"), CLUSTER.parent / "cluster_autorun.py"]:
+    assert literal_params_reads(path) <= keys, path.name
+  assert "IsOnroad" not in keys  # StarPilot has IsOffroad; params_is_onroad falls back to it
+
+
+def test_hud_process_is_registered():
+  text = (OPENPILOT / "system" / "manager" / "process_config.py").read_text(encoding="utf-8")
+  assert 'PythonProcess("carrot_cluster", "openpilot.selfdrive.carrot.cluster_autorun", cluster_hud' in text
+  tree = ast.parse(text)
+  fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "cluster_hud")
+  namespace: dict = {}
+  exec(compile(ast.Module(body=[fn], type_ignores=[]), "process_config", "exec"),
+       {"Params": object, "car": SimpleNamespace(CarParams=object)}, namespace)
+  cluster_hud = namespace["cluster_hud"]
+
+  class P:
+    def __init__(self, value):
+      self.value = value
+
+    def get_int(self, key):
+      assert key == "ClusterHud"
+      if isinstance(self.value, Exception):
+        raise self.value
+      return self.value
+
+  assert cluster_hud(False, P(1), None) is True     # parked too
+  assert cluster_hud(True, P(0), None) is False
+  assert cluster_hud(True, P(KeyError("ClusterHud")), None) is False
+
+
+def test_onroad_falls_back_to_isoffroad():
+  from openpilot.selfdrive.carrot.starpilot_compat import params_is_onroad
+
+  class StarPilotParams:
+    def __init__(self, offroad):
+      self.offroad = offroad
+
+    def get_bool(self, key):
+      if key == "IsOffroad":
+        return self.offroad
+      raise KeyError(key)  # UnknownKeyName on a real Params
+
+  class CarrotParams:
+    def get_bool(self, key):
+      return {"IsOnroad": True}[key]
+
+  assert params_is_onroad(StarPilotParams(offroad=False)) is True
+  assert params_is_onroad(StarPilotParams(offroad=True)) is False
+  assert params_is_onroad(CarrotParams()) is True
+
+
+def test_no_direct_isonroad_reads_left():
+  for path in [*CLUSTER.glob("*.py"), CLUSTER.parent / "cluster_autorun.py"]:
+    assert 'get_bool("IsOnroad")' not in path.read_text(encoding="utf-8"), path.name
+
+
+def test_cluster_library_builds_on_starpilot_arch():
+  assert "'openpilot/selfdrive/carrot/cluster/SConscript'" in (REPO / "SConstruct").read_text(encoding="utf-8")
+  assert "comma_arm64" in (CLUSTER / "SConscript").read_text(encoding="utf-8")

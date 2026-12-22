@@ -1,0 +1,25 @@
+material {
+    name : road,
+    shadingModel : lit,
+    doubleSided : true,
+    parameters : [ { type : float3, name : baseColor }, { type : float, name : travel } ]
+}
+fragment {
+    float h21(highp vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+    float vn(highp vec2 p) {
+        highp vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
+    }
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 w = getUserWorldPosition().xy + vec2(100.0, 100.0 + materialParams.travel);
+        float grain = vn(w * 22.0) - 0.5;
+        float wear = vn(w * vec2(0.5, 0.12)) - 0.5;
+        float lane = abs(mod(getUserWorldPosition().x + 1.75, 3.5) - 1.75);
+        float tracks = 1.0 - 0.12 * (1.0 - smoothstep(0.15, 0.45, abs(lane - 0.8)));
+        material.baseColor = vec4(materialParams.baseColor * (1.0 + grain * 0.35 + wear * 0.25) * tracks, 1.0);
+        material.roughness = 0.88;
+        material.metallic = 0.0;
+        material.reflectance = 0.35;
+    }
+}

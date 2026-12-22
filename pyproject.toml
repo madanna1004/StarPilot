@@ -52,6 +52,10 @@ dependencies = [
 
   # ui
   "comma-deps-raylib",
+
+  # external cluster HUD (selfdrive/carrot/cluster)
+  "pyusb",    # TURZX USB display
+  "aiohttp",  # cluster_navi_source phone navi server
 ]
 
 [project.optional-dependencies]
