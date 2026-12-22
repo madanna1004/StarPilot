@@ -23,20 +23,18 @@ WHITE = (255, 255, 255)
 SOFT = (214, 224, 242)
 DIM = (170, 186, 216)
 AMBER = (255, 186, 92)
-PILL_FILL = (190, 210, 245, 34)
+PILL_FILL = (235, 242, 255, 36)
 
-LEFT_X = 96.0
-CLOCK_SIZE, AMPM_SIZE, CLOCK_CY = 232.0, 80.0, 222.0
+LEFT_X, RIGHT_X = 96.0, 1824.0
+CLOCK_SIZE, AMPM_SIZE, CLOCK_CY, AMPM_GAP = 290.0, 96.0, 212.0, 30.0
 COLON_RAISE = 0.065        # of the clock size: the colon sits on the digits' middle, not on their baseline
-DATE_SIZE, DATE_CY = 42.0, 358.0
+DATE_SIZE, DATE_CY = 46.0, 392.0
 PILL_CY, PILL_H, PILL_SIZE = 58.0, 50.0, 28.0
-# the readings' card: its top and bottom line up with the clock's digits and the date
-CARD_X, CARD_W, CARD_TOP, CARD_BOTTOM, CARD_R, CARD_PAD = 1236.0, 588.0, 126.0, 382.0, 36.0, 40.0
-CARD_SPLIT = 262.0         # the hairline between the drive and the comma's readings
-CARD_SHORT_TOP = 246.0     # no drive to show: only the lower part
-CARD_FILL, CARD_EDGE, HAIRLINE = (206, 222, 250, 26), (226, 236, 255, 46), (214, 226, 250, 40)
-SHADOW = (10, 18, 40)
-BIG_FONT_PX, SMALL_FONT_PX = 220, 84
+TRIP_LABEL_CY, TRIP_CY, TRIP_TIME_CY = 140.0, 216.0, 292.0
+TRIP_SIZE, TRIP_LABEL_SIZE = 112.0, 38.0
+VALUE_SIZE, LABEL_SIZE, VALUE_CY, LABEL_GAP, VALUE_GAP = 40.0, 28.0, 390.0, 14.0, 52.0
+SHADOW = (20, 32, 62)
+BIG_FONT_PX, SMALL_FONT_PX = 300, 84
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,13 +88,7 @@ def parked_text(readings: ParkedReadings, now: float | None = None) -> ParkedTex
 
 
 GLYPHS = "".join(sorted(set("".join(chr(c) for c in range(32, 127)) + "오전오후월일요시간분최근주행보조배터리°" + WEEKDAYS + STATUS_TEXT)))
-
-
-def card_box(text: ParkedText) -> tuple[float, float] | None:
-    """The card's top and bottom, or None with nothing to put on it."""
-    if text.trip is not None:
-        return CARD_TOP, CARD_BOTTOM if text.readings else CARD_SPLIT
-    return (CARD_SHORT_TOP, CARD_BOTTOM) if text.readings else None
+BIG_GLYPHS = "0123456789:.km오전후"      # the clock and the distance: a small set, since each glyph is large
 
 
 class ParkedScreenMixin:
@@ -110,12 +102,12 @@ class ParkedScreenMixin:
             return True
         from cluster_layout2_draw import release_cluster_glyphs   # needs pyray, which the tests do not have
 
-        points = rl.ffi.new("int[]", [ord(c) for c in GLYPHS])
         fonts = {}
-        for name, weight, size in (("big", "bold", BIG_FONT_PX), ("small", "semibold", SMALL_FONT_PX)):
+        for name, weight, size, glyphs in (("big", "bold", BIG_FONT_PX, BIG_GLYPHS), ("small", "semibold", SMALL_FONT_PX, GLYPHS)):
             path = self._AMBIENT_FONT_PATHS[weight]
-            font = rl.load_font_ex(str(path), size, rl.ffi.cast("int *", points), len(GLYPHS))
-            if font.texture.id <= 0 or font.glyphCount < len(GLYPHS):
+            points = rl.ffi.new("int[]", [ord(c) for c in glyphs])
+            font = rl.load_font_ex(str(path), size, rl.ffi.cast("int *", points), len(glyphs))
+            if font.texture.id <= 0 or font.glyphCount < len(glyphs):
                 raise RuntimeError(f"font {path.name}")
             release_cluster_glyphs(font)
             rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
@@ -136,18 +128,6 @@ class ParkedScreenMixin:
         if backdrop is not None:
             rl.unload_texture(backdrop)
 
-    def _draw_parked_card(self, rl, top: float, bottom: float) -> None:
-        """A pane of frosted glass: a soft shadow below it, a faint fill and a lit edge."""
-        def pane(grow, drop, color):
-            rect = rl.Rectangle(CARD_X - grow, top - grow + drop, CARD_W + 2.0 * grow, bottom - top + 2.0 * grow)
-            rl.draw_rectangle_rounded(rect, min(1.0, 2.0 * (CARD_R + grow) / rect.height), 12, rl.Color(*color))
-
-        for grow in (18.0, 12.0, 6.0, 1.0):
-            pane(grow, 10.0, (*SHADOW, 11))
-        pane(0.0, 0.0, CARD_FILL)
-        rect = rl.Rectangle(CARD_X, top, CARD_W, bottom - top)
-        self._draw_rounded_rect_lines_safe(rect, min(1.0, 2.0 * CARD_R / rect.height), 12, 1.5, rl.Color(*CARD_EDGE))
-
     def _draw_parked_screen(self, rl, state) -> bool:
         """True once drawn. Any failure leaves the usual dashboard in its place from then on."""
         if self._parked_failed or not parked(state):
@@ -164,37 +144,31 @@ class ParkedScreenMixin:
             def put(font, s, x, cy, size, color, right=False, shadow=0.0):
                 if right:
                     x -= width(font, s, size)
-                for spread, alpha in ((1.0, 30), (0.55, 34)) if shadow else ():
+                for spread, alpha in ((1.0, 26), (0.55, 30)) if shadow else ():
                     rl.draw_text_ex(font, s, rl.Vector2(x + shadow * spread * 0.4, cy - size * 0.5 + shadow * spread), size, 0.0,
                                     rl.Color(*SHADOW, alpha))
                 rl.draw_text_ex(font, s, rl.Vector2(x, cy - size * 0.5), size, 0.0, rl.Color(*color, 255))
                 return x + width(font, s, size)
 
             hour, minute = text.clock.split(":")
-            x = put(big, text.ampm, LEFT_X, CLOCK_CY + (CLOCK_SIZE - AMPM_SIZE) * 0.30, AMPM_SIZE, SOFT, shadow=5.0) + 28.0
-            x = put(big, hour, x, CLOCK_CY, CLOCK_SIZE, WHITE, shadow=10.0)
-            x = put(big, ":", x, CLOCK_CY - CLOCK_SIZE * COLON_RAISE, CLOCK_SIZE, WHITE, shadow=10.0)
-            put(big, minute, x, CLOCK_CY, CLOCK_SIZE, WHITE, shadow=10.0)
+            x = put(big, text.ampm, LEFT_X, CLOCK_CY + (CLOCK_SIZE - AMPM_SIZE) * 0.30, AMPM_SIZE, SOFT, shadow=5.0) + AMPM_GAP
+            x = put(big, hour, x, CLOCK_CY, CLOCK_SIZE, WHITE, shadow=9.0)
+            x = put(big, ":", x, CLOCK_CY - CLOCK_SIZE * COLON_RAISE, CLOCK_SIZE, WHITE, shadow=9.0)
+            put(big, minute, x, CLOCK_CY, CLOCK_SIZE, WHITE, shadow=9.0)
             put(small, text.date, LEFT_X + 4.0, DATE_CY, DATE_SIZE, SOFT)
 
-            box = card_box(text)
-            if box is not None:
-                self._draw_parked_card(rl, *box)
-                left, right_x = CARD_X + CARD_PAD, CARD_X + CARD_W - CARD_PAD
-                if text.trip is not None:
-                    distance, duration = text.trip
-                    mid = (CARD_TOP + CARD_SPLIT) * 0.5
-                    put(small, "최근 주행", left, mid - (23.0 if duration else 0.0), 36.0, WHITE)
-                    if duration:
-                        put(small, duration, left, mid + 24.0, 34.0, DIM)
-                    put(big, distance, right_x, mid, 92.0, WHITE, right=True)
-                    if text.readings:
-                        rl.draw_rectangle_rec(rl.Rectangle(left, CARD_SPLIT - 1.0, CARD_W - 2.0 * CARD_PAD, 2.0), rl.Color(*HAIRLINE))
-                top = CARD_SPLIT if text.trip is not None else CARD_SHORT_TOP
-                for k, (label, value) in enumerate(text.readings):
-                    x = left + k * (CARD_W - 2.0 * CARD_PAD) * 0.5
-                    put(small, label, x, (top + CARD_BOTTOM) * 0.5 - 24.0, 28.0, DIM)
-                    put(small, value, x, (top + CARD_BOTTOM) * 0.5 + 16.0, 46.0, WHITE)
+            if text.trip is not None:
+                distance, duration = text.trip
+                put(small, "최근 주행", RIGHT_X, TRIP_LABEL_CY, TRIP_LABEL_SIZE, SOFT, right=True)
+                put(big, distance, RIGHT_X, TRIP_CY, TRIP_SIZE, WHITE, right=True)
+                if duration:
+                    put(small, duration, RIGHT_X, TRIP_TIME_CY, TRIP_LABEL_SIZE, SOFT, right=True)
+            x = RIGHT_X
+            for label, value in reversed(text.readings):
+                put(small, value, x, VALUE_CY, VALUE_SIZE, WHITE, right=True)
+                x -= width(small, value, VALUE_SIZE) + LABEL_GAP
+                put(small, label, x, VALUE_CY + 2.0, LABEL_SIZE, DIM, right=True)
+                x -= width(small, label, LABEL_SIZE) + VALUE_GAP
 
             w = width(small, STATUS_TEXT, PILL_SIZE) + 82.0
             x = DESIGN_WIDTH * 0.5 - w * 0.5

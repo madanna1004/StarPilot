@@ -60,9 +60,6 @@ class Hud(cp.ParkedScreenMixin):
   def _measure_text_with_font(self, font, text, size, spacing):
     return len(text) * size * 0.6, size
 
-  def _draw_rounded_rect_lines_safe(self, *a):
-    pass
-
 
 class TestParkedScreen(unittest.TestCase):
   def setUp(self):
@@ -94,11 +91,11 @@ class TestParkedScreen(unittest.TestCase):
     text = cp.parked_text(FULL, NOON)
     self.assertEqual(text.trip, ("14.9km", "26분"))
     self.assertEqual(text.readings, (("comma", "48°C"), ("보조 배터리", "12.7V")))
-    self.assertEqual(cp.card_box(text), (cp.CARD_TOP, cp.CARD_BOTTOM))
     fresh = cp.parked_text(cp.ParkedReadings(12.7, None), NOON)     # after a restart there is no drive to show
     self.assertIsNone(fresh.trip)
-    self.assertEqual(cp.card_box(fresh), (cp.CARD_SHORT_TOP, cp.CARD_BOTTOM))
-    self.assertIsNone(cp.card_box(cp.parked_text(cp.ParkedReadings(), NOON)))
+    self.assertEqual(fresh.readings, (("보조 배터리", "12.7V"),))
+    empty = cp.parked_text(cp.ParkedReadings(), NOON)
+    self.assertEqual((empty.trip, empty.readings), (None, ()))
     self.assertEqual(cp.duration_text(3900), "1시간 5분")
 
   def test_every_text_has_its_glyphs(self):
@@ -108,6 +105,7 @@ class TestParkedScreen(unittest.TestCase):
         t = cp.parked_text(cp.ParkedReadings(12.7, 48.0, 123456.0, 7500.0), NOON + day * 86400 + hour * 3600)
         shown = t.ampm + t.clock + t.date + "".join(t.trip) + "".join(a + b for a, b in t.readings) + "최근 주행" + cp.STATUS_TEXT
         self.assertLessEqual(set(shown), have)
+        self.assertLessEqual(set(t.ampm + t.clock + t.trip[0]), set(cp.BIG_GLYPHS))
 
   def test_draws_inside_the_panel(self):
     for readings in (FULL, cp.ParkedReadings(), cp.ParkedReadings(12.7, 48.0), cp.ParkedReadings(None, None, 123400.0, 9000.0)):
@@ -120,6 +118,24 @@ class TestParkedScreen(unittest.TestCase):
         self.assertLessEqual(x + len(text) * size * 0.6, 1920, text)
         self.assertGreaterEqual(y, 0, text)
         self.assertLessEqual(y + size, 462, text)
+
+  def test_nothing_overlaps_at_the_widest(self):
+    saved, cp.kst_time_tuple = cp.kst_time_tuple, lambda now=None: saved(NOON + 38 * 60)     # 오후 12:38
+    try:
+      hud, rl = Hud(), FakeRl()
+      hud.parked_readings = cp.ParkedReadings(12.7, 48.0, 412300.0, 20100.0)
+      self.assertTrue(hud._draw_parked_screen(rl, state()))
+    finally:
+      cp.kst_time_tuple = saved
+    pill = rl.rects[0]
+    self.assertAlmostEqual(pill.x + pill.width / 2, 960.0)                      # the note is centred
+    boxes = {(t, round(z)): (x, y + z * 0.12, x + len(t) * z * 0.6, y + z * 0.88) for t, x, y, z in rl.texts}   # ink, not line height
+    self.assertIn(("12", 290), boxes)
+    self.assertIn(("412.3km", 112), boxes)
+    items = list(boxes.items())
+    for n, (a, (ax0, ay0, ax1, ay1)) in enumerate(items):
+      for b, (bx0, by0, bx1, by1) in items[n + 1:]:
+        self.assertFalse(ax0 < bx1 - 0.01 and bx0 < ax1 - 0.01 and ay0 < by1 and by0 < ay1, (a, b))
 
   def test_driving_never_reaches_the_drawing(self):
     self.assertFalse(Hud()._draw_parked_screen(None, state(speed=40.0, gear="D")))
