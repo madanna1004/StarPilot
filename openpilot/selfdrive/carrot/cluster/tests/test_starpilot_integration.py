@@ -237,3 +237,31 @@ def test_hud_gets_navi_through_the_relay_on_starpilot():
   assert 'HUD_NAVI_HOST = "127.0.0.1"' in relay  # never on the phone's network
   ws = (OPENPILOT / "starpilot" / "navigation" / "carrot_navi_ws.py").read_text(encoding="utf-8")
   assert "relay = HudNaviRelay(log=log)" in ws and "CarrotNaviServer(log=log, relay=relay)" in ws
+
+
+def test_decoder_found_without_the_by_path_link(tmp_path=None):
+  import tempfile
+  sys.path.insert(0, str(CLUSTER))
+  from cluster_h264_decoder import resolve_decoder_device
+
+  root = Path(tmp_path or tempfile.mkdtemp())
+  platform = root / "devices" / "aa00000.qcom,vidc"
+  camera = root / "devices" / "cam_sync"
+  platform.mkdir(parents=True)
+  camera.mkdir(parents=True)
+  sysfs, dev = root / "sysfs", root / "dev"
+  sysfs.mkdir()
+  dev.mkdir()
+  for name, target, index in (("video1", camera, "0"), ("video32", platform, "0"), ("video33", platform, "1")):
+    (sysfs / name).mkdir()
+    (sysfs / name / "index").write_text(index + "\n")
+    try:
+      (sysfs / name / "device").symlink_to(target, target_is_directory=True)
+    except OSError:
+      return  # no symlinks on this PC (Windows without developer mode); the comma checks it
+    (dev / name).write_text("")
+  missing = str(root / "by-path" / "platform-aa00000.qcom_vidc-video-index0")
+  assert resolve_decoder_device(missing, sysfs, dev) == str(dev / "video32")  # AGNOS 20.8: no index0 link
+  link = root / "by-path-present"
+  link.write_text("")
+  assert resolve_decoder_device(str(link), sysfs, dev) == str(link)  # AGNOS 19.8 / carrot: the link, as before

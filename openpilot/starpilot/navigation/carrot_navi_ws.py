@@ -43,7 +43,9 @@ SECTION_SDI_TYPES = frozenset((2, 3, 4))
 MAX_CATALOG = 64
 MAX_CONTROL_BYTES = 256 * 1024
 MAX_JSON_BYTES = 256 * 1024
-MAX_SOCKETS = 16
+# The app opens one socket per enabled item plus control: 14 with this server's own manifest, 28 when the HUD's
+# receiver also enables the images and the map (navi_hud_relay.py). Room for a renegotiation's overlap too.
+MAX_SOCKETS = 64
 REFRESH_S = 1.0      # rewrite the state file this often so the card stays up while values don't change
 RELAY_CHECK_S = 10.0  # how often to check that the HUD relay (if any) is in the live session
 ITEM_TIMEOUT_S = 10.0  # ...but only while an item arrived this recently

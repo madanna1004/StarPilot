@@ -112,6 +112,16 @@ class Rig:
     return ws
 
 
+async def _open_every_stream(rig, manifest):
+  """What the app does after a manifest: one socket per enabled item. Raises if the server refuses any."""
+  sockets = []
+  for s in manifest["streams"]:
+    if s["enabled"]:
+      sockets.append(await rig.client.ws_connect(
+        f"http://127.0.0.1:{APP_PORT}/api/navi/ws/v2/{s['kind']}/{manifest['session_id']}/{s['name']}", compress=0))
+  return sockets
+
+
 def _run(coro):
   if aiohttp is None:
     print("skipped: no aiohttp")
@@ -130,6 +140,27 @@ def test_hud_up_gets_the_session_and_a_copy():
       assert await _until(lambda: "render:map_main" in rig.receiver.dashboard_snapshot()["records"])
       assert await _until(lambda: "json:guidance_current" in rig.receiver.dashboard_snapshot()["records"])
       assert await _until(lambda: os.path.exists(rig.state_file))  # StarPilot's own card file, as before
+      for ws in (*sockets, control):
+        await ws.close()
+  _run(body)
+
+
+def test_every_stream_of_the_hud_manifest_is_accepted():
+  async def body():
+    async with Rig() as rig:
+      control, manifest = await rig.negotiate()
+      enabled = sum(1 for s in manifest["streams"] if s["enabled"])
+      assert enabled >= 27  # 13 JSON, 13 images, the map
+      sockets = await _open_every_stream(rig, manifest)  # the phone stopped at the 16th socket before
+      assert len(sockets) == enabled
+      assert rig.server.sockets == enabled + 1
+      render = next(ws for s, ws in zip([s for s in manifest["streams"] if s["enabled"]], sockets)
+                    if s["kind"] == "render")
+      stream = _stream(manifest, "render:map_main")
+      payload = b"\x00\x00\x00\x01\x67\x42\x00\x1f"
+      await render.send_bytes(rig.carrot_navi.BINARY_HEADER.pack(
+        b"CNV2", 2, 2, 3, 0, stream["stream_handle"], manifest["revision"], 1, 1, len(payload), 960, 540) + payload)
+      assert await _until(lambda: "render:map_main" in rig.receiver.dashboard_snapshot()["records"])
       for ws in (*sockets, control):
         await ws.close()
   _run(body)

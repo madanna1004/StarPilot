@@ -11,6 +11,24 @@ OPENPILOT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DECODER_LIBRARY = OPENPILOT_ROOT / "system" / "loggerd" / "libcluster_h264_decoder_bridge.so"
 DEFAULT_DECODER_DEVICE = "/dev/v4l/by-path/platform-aa00000.qcom_vidc-video-index0"
 DEFAULT_DECODE_TIMEOUT_MS = 250
+VIDC_PLATFORM_DEVICE = "aa00000.qcom,vidc"
+V4L2_SYSFS = Path("/sys/class/video4linux")
+
+
+def resolve_decoder_device(by_path: str = DEFAULT_DECODER_DEVICE, sysfs: Path = V4L2_SYSFS, dev: Path = Path("/dev")) -> str:
+  """The VIDC decoder node. AGNOS 20.8 has /dev/video32 but no by-path link for it (only the encoder's, index1),
+  so when the link is missing, find the video node of the VIDC device whose index is 0 (the decoder)."""
+  if os.path.exists(by_path):
+    return by_path
+  try:
+    for node in sorted(sysfs.glob("video*")):
+      if os.path.basename(os.path.realpath(node / "device")) != VIDC_PLATFORM_DEVICE:
+        continue
+      if (node / "index").read_text().strip() == "0" and (dev / node.name).exists():
+        return str(dev / node.name)
+  except OSError:
+    pass
+  return by_path
 
 
 class HardwareH264DecoderError(RuntimeError):
@@ -224,7 +242,7 @@ def create_tici_h264_decoder(width: int, height: int, fps: int = 30) -> TiciH264
     height,
     fps,
     library_path=library_path,
-    device_path=os.environ.get("CLUSTER_H264_DECODER_DEVICE", DEFAULT_DECODER_DEVICE),
+    device_path=os.environ.get("CLUSTER_H264_DECODER_DEVICE") or resolve_decoder_device(),
     timeout_ms=int(os.environ.get("CLUSTER_H264_DECODE_TIMEOUT_MS", str(DEFAULT_DECODE_TIMEOUT_MS))),
     debug=os.environ.get("CLUSTER_H264_DECODER_DEBUG") == "1",
   )
