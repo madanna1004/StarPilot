@@ -286,3 +286,20 @@ def test_replay_reads_starpilot_service_names():
   assert carrot_which(Event("radarTracks")) == ("liveTracks", "radarTracks")
   assert carrot_which(Event("carState")) == ("carState", "carState")  # unchanged names pass through
   assert carrot_which(Event("liveCalibration")) == ("liveCalibration", "liveCalibration")  # carrot schema
+
+
+FONT_FALLBACKS_NOT_SHIPPED = {"malgun.ttf", "JetBrainsMono-Bold.ttf"}  # a PC's Windows font; an optional fallback
+
+
+def test_hud_fonts_ship_with_starpilot():
+  # StarPilot ships no Korean HUD font: without these the HUD fell back to JetBrains Mono and drew "설정" as "??".
+  sources = [path for path in [*CLUSTER.glob("*.py"), *(OPENPILOT / "selfdrive" / "navdy").glob("*.py")]]
+  named = set()
+  for path in sources:
+    named |= set(re.findall(r'"([A-Za-z0-9_-]+\.(?:ttf|otf))"', path.read_text(encoding="utf-8")))
+  fonts = OPENPILOT / "selfdrive" / "assets" / "fonts"
+  assert "KaiGenGothicKR-Bold.ttf" in named
+  missing = sorted(name for name in named - FONT_FALLBACKS_NOT_SHIPPED
+                   if not (fonts / name).is_file() and not (fonts / "wanted" / name).is_file())
+  assert not missing, missing
+  assert (fonts / "Pretendard-LICENSE.txt").is_file() and (fonts / "wanted" / "OFL.txt").is_file()
