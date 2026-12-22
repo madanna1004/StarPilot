@@ -37,9 +37,35 @@ class TestDisplayOnly(unittest.TestCase):
               and getattr(node.targets[0], "id", "") == "NAVIGATION_SPEED_CONTROL"]
     self.assertEqual(values, [False])
 
-  def test_phone_receiver_runs_only_while_driving(self):
-    text = (ROOT / "openpilot/system/manager/process_config.py").read_text(encoding="utf-8")
-    self.assertIn('PythonProcess("carrot_navi", "openpilot.starpilot.navigation.carrot_navi_ws", only_onroad)', text)
+  def test_phone_receiver_runs_while_driving_and_parked_only_for_the_hud(self):
+    # Parked, nothing in control runs, so the receiver may keep going for the external HUD's map.
+    source = (ROOT / "openpilot/system/manager/process_config.py").read_text(encoding="utf-8")
+    self.assertIn('PythonProcess("carrot_navi", "openpilot.starpilot.navigation.carrot_navi_ws", carrot_navi_receiver)', source)
+    tree = ast.parse(source)
+    rules = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ("cluster_hud", "carrot_navi_receiver")]
+    self.assertEqual(len(rules), 2)
+    for rule in rules:  # the type names (Params, car.CarParams) are not needed to run the rules
+      for arg in rule.args.args:
+        arg.annotation = None
+      rule.returns = None
+    namespace: dict = {}
+    exec(compile(ast.Module(body=rules, type_ignores=[]), "process_config", "exec"), namespace)
+
+    class FakeParams:
+      def __init__(self, hud):
+        self.hud = hud
+
+      def get(self, key, return_default=False):
+        if self.hud is None:
+          raise RuntimeError("unreadable")
+        return self.hud if key == "ClusterHud" else None
+
+    receiver = namespace["carrot_navi_receiver"]
+    for hud in (0, 1, None):
+      self.assertTrue(receiver(True, FakeParams(hud), None), hud)
+    self.assertFalse(receiver(False, FakeParams(0), None))
+    self.assertTrue(receiver(False, FakeParams(1), None))
+    self.assertFalse(receiver(False, FakeParams(None), None))
 
   def test_custom_files_compile(self):
     files = custom_files()
