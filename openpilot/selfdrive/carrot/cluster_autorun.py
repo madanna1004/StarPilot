@@ -643,7 +643,7 @@ def _wait_for_usbgpu_startup(params: Params) -> None:
 
 def main() -> None:
     from openpilot.common.realtime import drop_realtime
-    from openpilot.common.display_scheduling import DisplayScheduler
+    from openpilot.common.display_scheduling import CLUSTER_HUD_CORE, DisplayScheduler
 
     drop_realtime()
     _configure_autorun_locale()
@@ -653,7 +653,7 @@ def main() -> None:
     from cluster_usb_display import find_supported_usb_product, product_id_for_hud_mode, product_label
     from cluster_wifi_protocol import load_config as load_wifi_config
 
-    scheduler = DisplayScheduler(4, enabled=TICI)
+    scheduler = DisplayScheduler(CLUSTER_HUD_CORE, enabled=TICI)
     scheduler.update(False, force=True)
     params = Params()
     params.put_bool_nonblocking("ClusterHudConnected", False)

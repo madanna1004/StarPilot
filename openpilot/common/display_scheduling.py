@@ -6,6 +6,10 @@ from pathlib import Path
 
 LITTLE_CORES = {0, 1, 2, 3}
 DISPLAY_NICE = 19
+# The external cluster HUD while driving. Not core 4: on the Bolt (comma 3, drive of 2026-12-22) card took 72 % of it, 90 %
+# once engaged, so the HUD kept 7-10 % of a core. modeld and dmonitoringmodeld leave about 65 % of core 7 and are
+# SCHED_FIFO, so they always run before the HUD's nice 19.
+CLUSTER_HUD_CORE = 7
 
 
 def core_online(core: int) -> bool:

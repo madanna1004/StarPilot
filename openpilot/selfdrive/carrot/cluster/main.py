@@ -97,7 +97,7 @@ from cluster_usb_display import TuringUsbDisplay, find_supported_usb_product, pr
 from cluster_usb_pipeline import AsyncJpegUsbPipeline
 from cluster_wifi_display import create_display
 from cluster_wifi_protocol import load_config as load_wifi_config
-from openpilot.common.display_scheduling import DisplayScheduler
+from openpilot.common.display_scheduling import CLUSTER_HUD_CORE, DisplayScheduler
 from openpilot.selfdrive.carrot.starpilot_compat import params_is_onroad
 from openpilot.selfdrive.navdy.ambient_direct import CameraBrightness
 from openpilot.selfdrive.controls.lib.cutin_alert import CutinAlertCandidate, CutinAlertTracker
@@ -988,10 +988,10 @@ def run_demo(
     language: str | None,
     is_metric: bool | None,
 ) -> None:
-    # Core 4 at nice 19, beside plannerd and radarcan. Tried on the Traverse comma 4 (2026-12-16, P, onroad): core 7 is
-    # no better, as modeld and dmonitoringmodeld took ~37 % of it and the HUD waited 39 % there as on core 4 (36 %);
-    # allowing {4, 7} together does nothing, as cores 6 and 7 are isolcpus and the kernel never moves a task onto them.
-    scheduler = DisplayScheduler(4, enabled=TICI)
+    # One core at nice 19 (CLUSTER_HUD_CORE says why core 7). On the Traverse comma 4 (2026-12-16, P, onroad) core 7 was no
+    # better than core 4; the Bolt's core 4 is much fuller. Allowing {4, 7} together does nothing: cores 6 and 7 are
+    # isolcpus and the kernel never moves a task onto them.
+    scheduler = DisplayScheduler(CLUSTER_HUD_CORE, enabled=TICI)
     scheduler.update(False, force=True)
     profile = ProfileReporter(profile_render, profile_interval_s)
     gc_hook = GcProfileHook(profile) if profile_render else None
