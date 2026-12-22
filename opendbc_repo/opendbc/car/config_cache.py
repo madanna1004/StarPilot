@@ -31,7 +31,9 @@ def release_config():
 
 
 def held_config(check):
-  """Reuse a pure CarParams predicate within a held cycle, for the held object only."""
+  """Reuse a pure CarParams predicate within a held cycle, for the held object only.
+
+  Put it on what card itself asks. Helpers inside those run once a cycle anyway, and a wrapper costs the other processes."""
   @wraps(check)
   def held(cp, *args, **kwargs):
     current = _held

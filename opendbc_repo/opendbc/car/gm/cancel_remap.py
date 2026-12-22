@@ -14,7 +14,6 @@ def supported(cp):
     return False
 
 
-@held_config
 def valid_alternative_experience(cp):
   try:
     value = int(cp.alternativeExperience)

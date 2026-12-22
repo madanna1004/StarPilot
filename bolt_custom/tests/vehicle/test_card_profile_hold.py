@@ -83,8 +83,8 @@ class TestHeldProfile(unittest.TestCase):
 
   def test_the_reused_functions_are_found(self):
     names = {name for name, _, _ in QUESTIONS}
-    self.assertGreaterEqual(len(names), 49)
-    self.assertLessEqual({'is_bolt_pedal_profile', 'camera_acc_pedal_profile', 'control_flags', 'longitudinal_supported',
+    self.assertGreaterEqual(len(names), 30)
+    self.assertLessEqual({'is_bolt_pedal_profile', 'is_conventional_cc_pedal_profile', 'longitudinal_supported',
                           'enabled', 'qualified_gm', 'cp_identity'}, names)
     self.assertEqual({option for _, _, options in QUESTIONS for option in options}, {'stock_only', 'longitudinal'})
 

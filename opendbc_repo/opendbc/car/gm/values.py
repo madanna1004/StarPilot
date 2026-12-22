@@ -228,7 +228,6 @@ def apply_volt_one_pedal(cp: CarParams, enabled: bool, auto_hold_enabled: bool) 
     cp.safetyConfigs[0].safetyParam = (0xD110 if auto_hold_enabled else 0xD100) + VOLT_ONE_PEDAL_BASE_WORDS.index(word)
 
 
-@held_config
 def control_flags(cp: CarParams) -> int:
   """Exclude only the informational BSM bit from exact control-profile admission."""
   flags = int(cp.flags) & _GM_CONTROL_FLAGS_MASK
@@ -265,7 +264,6 @@ def requires_camera_state_sources(cp: CarParams) -> bool:
           is_volt_camera_longitudinal(cp) or is_volt_sdgm_profile(cp, longitudinal=True))
 
 
-@held_config
 def is_bolt_euv_longitudinal(cp: CarParams) -> bool:
   """Exact factory-ACC Bolt camera-long owner; never an interceptor profile."""
   try:
@@ -279,7 +277,6 @@ def is_bolt_euv_longitudinal(cp: CarParams) -> bool:
     return False
 
 
-@held_config
 def is_volt_flashed_profile(cp: CarParams) -> bool:
   """Flashed OBD-II owners with direct longitudinal control."""
   try:
@@ -319,12 +316,10 @@ def is_volt_gateway_profile(cp: CarParams) -> bool:
     return False
 
 
-@held_config
 def is_volt_gateway_longitudinal(cp: CarParams) -> bool:
   return is_volt_gateway_profile(cp) and cp.openpilotLongitudinalControl
 
 
-@held_config
 def is_lacrosse_gateway_profile(cp: CarParams) -> bool:
   """Exact ICE LaCrosse gateway owner, including its disabled longitudinal choice."""
   try:
@@ -370,7 +365,6 @@ VOLT_ASCM_OPTIONAL_FLAGS = int(GMSafetyFlags.ASCM_BRAKE_C9 | GMSafetyFlags.ASCM_
 VOLT_ASCM_ALLOWED_FLAGS = VOLT_ASCM_REQUIRED_FLAGS | VOLT_ASCM_OPTIONAL_FLAGS
 
 
-@held_config
 def is_volt_ascm_longitudinal(cp: CarParams) -> bool:
   """Admit the exact ASCM Volt longitudinal and physical interceptor configurations."""
   try:
@@ -395,7 +389,6 @@ def is_volt_ascm_longitudinal(cp: CarParams) -> bool:
     return False
 
 
-@held_config
 def is_volt_ascm_stock(cp: CarParams) -> bool:
   """Exact non-pedal ASCM Volt steering owner with factory longitudinal control."""
   try:
@@ -430,7 +423,6 @@ def is_volt_camera_removed(cp: CarParams, *, longitudinal=None) -> bool:
     return False
 
 
-@held_config
 def is_volt_camera_stock(cp: CarParams) -> bool:
   """Camera-present manual stock owner, without borrowing another GM identity."""
   try:
@@ -443,7 +435,6 @@ def is_volt_camera_stock(cp: CarParams) -> bool:
     return False
 
 
-@held_config
 def is_volt_camera_longitudinal(cp: CarParams) -> bool:
   """Exact manual camera Volt development owner; stock and other topologies stay separate."""
   try:
@@ -474,7 +465,6 @@ def is_volt_sdgm_profile(cp: CarParams, *, longitudinal=False) -> bool:
     return False
 
 
-@held_config
 def is_volt_sdgm_accepted_envelope(cp: CarParams) -> bool:
   return (camera_acc_pedal_profile(cp) is None and is_volt_sdgm_profile(cp, longitudinal=True) and
           gm_control_word(cp) in (0x5007, 0x5407, 0x5087, 0x5487))
@@ -928,7 +918,6 @@ def is_volt_cc_profile(cp: CarParams) -> bool:
     return False
 
 
-@held_config
 def is_volt_cc_longitudinal(cp: CarParams) -> bool:
   return is_volt_cc_profile(cp) and cp.openpilotLongitudinalControl
 
@@ -1036,7 +1025,6 @@ def is_bolt_pedal_stock_denied(cp):
 ORDINARY_ASCM_CAR = ASCM_INTERCEPT_CAR - {CAR.CHEVROLET_VOLT_ASCM}
 
 
-@held_config
 def is_ordinary_ascm_profile(cp, *, longitudinal):
   """Exact ordinary ASCM source and authority selection."""
   try:
@@ -1060,7 +1048,6 @@ def is_ordinary_ascm_profile(cp, *, longitudinal):
 
 ORDINARY_SDGM_CAR = SDGM_CAR - {CAR.CHEVROLET_VOLT_2019}
 
-@held_config
 def is_ordinary_sdgm_profile(cp, *, longitudinal):
   """Exact ordinary SDGM source and authority selection."""
   try:
@@ -1236,7 +1223,6 @@ def volt_camera_pedal_word(profile, auto_hold: bool, one_pedal: bool) -> int:
   return start + int(profile.radar if profile.topology in ("ascm", "sdgm") else profile.removed) * 2 + int(profile.brake_source == BrakeSource.F1)
 
 
-@held_config
 def camera_acc_pedal_profile(cp):
   try:
     if cp.brand != 'gm' or not int(cp.flags) & _GM_PEDAL_LONG_FLAG or cp.carFingerprint not in CAMERA_ACC_PEDAL_CAR:

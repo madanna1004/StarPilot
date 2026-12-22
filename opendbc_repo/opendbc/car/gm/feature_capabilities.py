@@ -38,7 +38,6 @@ def _longitudinal_owner(cp) -> bool:
             (control_flags(cp) == 0 and stopping_decel_rate(cp) is not None))
 
 
-@held_config
 def display_supported(cp) -> bool:
   """Stock and disabled-long sessions may observe limits without speed authority."""
   try:
