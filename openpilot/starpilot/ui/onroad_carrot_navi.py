@@ -33,7 +33,13 @@ GUARD_DIR = "/data/starpilot_carrot_navi"
 MARKER_FILE = os.path.join(GUARD_DIR, "drawing")
 DISABLED_FILE = os.path.join(GUARD_DIR, "disabled")
 BOOT_ID_FILE = "/proc/sys/kernel/random/boot_id"
-FONT_FILE = Path(str(files("openpilot.selfdrive").joinpath("assets/fonts/NotoSansCJKkr-Regular.otf")))
+FONT_DIR = Path(str(files("openpilot.selfdrive").joinpath("assets/fonts")))
+# Local 2026-12-22: the Noto Sans CJK KR file here is a 766-glyph subset, so road names lost letters ("시흥IC" drew as
+# "시?IC"). KaiGen Gothic KR Bold (shipped for the HUD, 9fd3669) has every Hangul syllable; it is bold, so the card's
+# text is a little heavier (the user's choice). Its atlas builds in ~35 ms on the comma (Noto ~17 ms), only when new
+# letters appear and at most once a second. Noto stays as the fallback.
+FONT_FILES = (FONT_DIR / "KaiGenGothicKR-Bold.ttf", FONT_DIR / "NotoSansCJKkr-Regular.otf")
+FONT_FILE = next((path for path in FONT_FILES if path.is_file()), FONT_FILES[-1])
 
 STALE_S = 3.0
 READ_EVERY_S = 0.2
@@ -169,7 +175,7 @@ class _StateReader:
 
 
 class HangulFont:
-  """A Noto Sans CJK KR atlas holding ASCII plus every character drawn so far."""
+  """A Korean font atlas (FONT_FILE) holding ASCII plus every character drawn so far."""
 
   def __init__(self, path: Path = FONT_FILE, size: int = FONT_SIZE):
     self.path, self.size = path, size

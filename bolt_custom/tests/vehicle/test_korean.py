@@ -23,5 +23,17 @@ class TestKorean(unittest.TestCase):
         self.assertEqual(fields(english), fields(korean))
 
 
+class TestNaviCardFont(unittest.TestCase):
+  def test_phone_navi_card_font_has_every_hangul_syllable(self):
+    """The Noto KR file is a 766-glyph subset: "시흥IC" drew as "시?IC" on the comma screen (2026-12-22)."""
+    from fontTools.ttLib import TTFont
+    from openpilot.starpilot.ui import onroad_carrot_navi as navi
+    self.assertEqual(navi.FONT_FILE.name, "KaiGenGothicKR-Bold.ttf")
+    cmap = TTFont(str(navi.FONT_FILE), lazy=True).getBestCmap()
+    missing = [chr(c) for c in range(0xAC00, 0xD7A4) if c not in cmap]
+    self.assertEqual(missing, [])
+    self.assertEqual(sorted(c for c in navi.BASE_CHARS if ord(c) not in cmap), [])  # ASCII, arrows, the card's words
+
+
 if __name__ == "__main__":
   unittest.main()
