@@ -117,3 +117,45 @@ def test_params_compat_adds_typed_int_and_float_reads():
 
 def test_vehicle_slot_keys_registered():
   assert {f"ClusterHudVehicleSlot{n}" for n in range(1, 5)} <= registered_keys()
+
+
+def test_params_compat_adds_nonblocking_puts():
+  from openpilot.selfdrive.carrot.starpilot_compat import install_params_compat
+
+  class StarPilotParams:
+    def __init__(self):
+      self.calls = []
+
+    def put(self, key, value, block=False):
+      self.calls.append(("put", key, value, block))
+
+    def put_bool(self, key, value, block=False):
+      self.calls.append(("put_bool", key, value, block))
+
+  install_params_compat(StarPilotParams)
+  p = StarPilotParams()
+  p.put_bool_nonblocking("ClusterHudConnected", True)
+  p.put_nonblocking("ClusterHudFps", 10)
+  assert p.calls == [("put_bool", "ClusterHudConnected", True, False), ("put", "ClusterHudFps", 10, False)]
+
+
+def test_camera_compat_keeps_carrot_names():
+  from dataclasses import dataclass
+  from openpilot.selfdrive.carrot.starpilot_compat import install_camera_compat
+
+  @dataclass(frozen=True)
+  class DeviceCameraConfig:
+    narrow_road: str
+    cabin: str
+    wide_road: str
+
+  install_camera_compat(DeviceCameraConfig)
+  config = DeviceCameraConfig("road", "driver", "wide")
+  assert (config.fcam, config.dcam, config.ecam) == ("road", "driver", "wide")
+
+
+def test_hud_takes_tici_from_compat():
+  for path in (CLUSTER.parent / "cluster_autorun.py", CLUSTER.parent / "cluster_run.py", CLUSTER / "main.py"):
+    text = path.read_text(encoding="utf-8")
+    assert "openpilot.system.hardware import TICI" not in text, path.name
+    assert "starpilot_compat import TICI" in text, path.name

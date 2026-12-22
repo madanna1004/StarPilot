@@ -12,7 +12,7 @@ from pathlib import Path
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.carrot.starpilot_compat import params_is_onroad
-from openpilot.system.hardware import TICI
+from openpilot.selfdrive.carrot.starpilot_compat import TICI
 
 
 CARROT_DIR = Path(__file__).resolve().parent

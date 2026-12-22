@@ -36,16 +36,17 @@ def install_graphics_cleanup() -> bool:
     return False
   if _library is not None:
     return True
-  if 'raylib' in sys.modules or 'pyray' in sys.modules:
-    raise RuntimeError('HUD graphics cleanup must load before raylib; restart the HUD process')
   dist = importlib.metadata.distribution('comma-deps-raylib')
   binary = Path(dist.locate_file('raylib/_raylib_cffi_comma.abi3.so'))
   expected = KNOWN_BINARIES.get(dist.version)
   if expected is None:
-    # StarPilot ships a newer comma raylib (6.0.0.1.post115 on 2026-12-18). Whether its ClosePlatform still leaks is
-    # unchecked, and the adapter is only safe on the binaries above, so run without it rather than not at all.
+    # StarPilot ships a newer comma raylib (6.0.0.1.post116+starpilot.1 on its AGNOS 20.8.3). Whether its
+    # ClosePlatform still leaks is unchecked, and the adapter is only safe on the binaries above, so run without it
+    # rather than not at all. Checked before the import guard: with no adapter, a retry after raylib loaded is fine.
     print(f'[HUD graphics] raylib {dist.version} not verified for native cleanup; running without it', flush=True)
     return False
+  if 'raylib' in sys.modules or 'pyray' in sys.modules:
+    raise RuntimeError('HUD graphics cleanup must load before raylib; restart the HUD process')
   if hashlib.sha256(binary.read_bytes()).hexdigest() != expected:
     raise RuntimeError('HUD graphics cleanup: unverified raylib binary; refusing leaking retries')
   path = Path(__file__).with_name('libcarrot_gbm_cleanup.so')
