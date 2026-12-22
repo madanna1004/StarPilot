@@ -29,6 +29,11 @@ ROAD_LIMIT_STEP_KPH = 10
 
 
 SPEED_BUMP_SDI_TYPE = 22
+# Speed enforcement the HUD's camera sign shows: the same rule as StarPilot's own phone camera sign
+# (starpilot/navigation/carrot_navi_ws.speed_info, starpilot/ui/onroad_carrot_hud._carrot_camera). Display only.
+CAMERA_SDI_TYPES = frozenset((0, 1, 2, 3, 4, 7, 8, 75, 76))
+SECTION_SDI_TYPES = frozenset((2, 3, 4))
+CAMERA_SHOW_M = 1000
 
 
 def safety_sign_ahead(carrot_man: Any, safety_factor: float = 1.0) -> tuple[int | None, int | None, int | None]:
@@ -67,6 +72,37 @@ def resolve_navi_speed_limit(
     if navi_limit is not None and navi_limit > 0:
         return navi_limit, "n"
     return None, None
+
+
+def speed_camera_ahead(speed: NaviSpeedInfo | None) -> tuple[int, int, bool] | None:
+    """(limit kph, distance m, is_section) for the camera sign, or None.
+
+    A running section wins with its limit and remaining distance; then sdi, then sdi_secondary, the first speed camera
+    with a limit deciding. A point camera shows from 1 km out, a section while it runs, as StarPilot's own sign."""
+    if speed is None:
+        return None
+    if speed.section_active and 0 < (speed.section_speed_limit_kph or 0) <= MAX_ROAD_LIMIT_KPH:
+        return int(speed.section_speed_limit_kph), max(0, int(speed.section_remaining_distance_m or 0)), True
+    for kind, distance, limit in ((speed.sdi_type, speed.sdi_distance_m, speed.sdi_speed_limit_kph),
+                                  (speed.secondary_sdi_type, speed.secondary_sdi_distance_m,
+                                   speed.secondary_sdi_speed_limit_kph)):
+        if kind not in CAMERA_SDI_TYPES or not 0 < (limit or 0) <= MAX_ROAD_LIMIT_KPH:
+            continue
+        section = kind in SECTION_SDI_TYPES
+        distance = max(0, int(distance or 0))
+        if not section and not 0 < distance <= CAMERA_SHOW_M:
+            return None
+        return int(limit), distance, section
+    return None
+
+
+def camera_ring_level(speed_kph: float, limit_kph: float) -> str:
+    """The sign's ring as StarPilot's: "over" above the limit (pulsing red), "warn" above 85 % (orange), else "normal"."""
+    if speed_kph > limit_kph:
+        return "over"
+    if speed_kph > limit_kph * 0.85:
+        return "warn"
+    return "normal"
 
 
 def _get(obj: Any, name: str, default: Any = None) -> Any:

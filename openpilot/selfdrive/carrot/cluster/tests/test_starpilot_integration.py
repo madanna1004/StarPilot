@@ -303,3 +303,42 @@ def test_hud_fonts_ship_with_starpilot():
                    if not (fonts / name).is_file() and not (fonts / "wanted" / name).is_file())
   assert not missing, missing
   assert (fonts / "Pretendard-LICENSE.txt").is_file() and (fonts / "wanted" / "OFL.txt").is_file()
+
+
+def _module_constant(path: Path, name: str):
+  for node in ast.parse(path.read_text(encoding="utf-8")).body:
+    if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == name:
+      return eval(compile(ast.Expression(node.value), str(path), "eval"), {"frozenset": frozenset})
+  raise AssertionError(f"{name} not in {path.name}")
+
+
+def test_hud_camera_sign_follows_starpilots_camera_rule():
+  sys.path.insert(0, str(CLUSTER))
+  import cluster_navi
+  ws = OPENPILOT / "starpilot" / "navigation" / "carrot_navi_ws.py"
+  assert cluster_navi.CAMERA_SDI_TYPES == _module_constant(ws, "CAMERA_SDI_TYPES")
+  assert cluster_navi.SECTION_SDI_TYPES == _module_constant(ws, "SECTION_SDI_TYPES")
+  assert cluster_navi.CAMERA_SHOW_M == _module_constant(OPENPILOT / "starpilot" / "ui" / "onroad_carrot_hud.py", "CARROT_CAM_SHOW_M")
+
+
+def test_hud_camera_sign_picks_the_camera_like_starpilot():
+  sys.path.insert(0, str(CLUSTER))
+  from cluster_models import NaviItemMeta, NaviSpeedInfo
+  from cluster_navi import camera_ring_level, speed_camera_ahead
+  meta = NaviItemMeta(sequence=1, source_timestamp_ms=0, received_mono_s=0.0)
+
+  def speed(**kw):
+    return NaviSpeedInfo(meta=meta, current_kph=0.0, **kw)
+
+  assert speed_camera_ahead(None) is None
+  assert speed_camera_ahead(speed()) is None
+  assert speed_camera_ahead(speed(sdi_type=1, sdi_distance_m=300, sdi_speed_limit_kph=50)) == (50, 300, False)
+  assert speed_camera_ahead(speed(sdi_type=1, sdi_distance_m=1200, sdi_speed_limit_kph=50)) is None  # beyond 1 km
+  # a speed bump (22) or a camera without a limit is skipped; the secondary camera then decides
+  assert speed_camera_ahead(speed(sdi_type=22, sdi_distance_m=80, sdi_speed_limit_kph=30, secondary_sdi_type=0,
+                                  secondary_sdi_distance_m=400, secondary_sdi_speed_limit_kph=60)) == (60, 400, False)
+  assert speed_camera_ahead(speed(sdi_type=17, sdi_distance_m=123)) is None  # today's live item: no limit, no sign
+  assert speed_camera_ahead(speed(sdi_type=2, sdi_distance_m=3000, sdi_speed_limit_kph=100)) == (100, 3000, True)
+  assert speed_camera_ahead(speed(sdi_type=1, sdi_distance_m=200, sdi_speed_limit_kph=50, section_active=True,
+                                  section_speed_limit_kph=80, section_remaining_distance_m=4200.0)) == (80, 4200, True)
+  assert [camera_ring_level(v, 50) for v in (40, 43, 51)] == ["normal", "warn", "over"]

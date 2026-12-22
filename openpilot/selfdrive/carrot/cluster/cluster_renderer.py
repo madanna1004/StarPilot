@@ -121,6 +121,7 @@ from cluster_scene import (
 )
 from cluster_system_monitor import SystemStats, SystemStatsSampler
 from cluster_utils import blink_visible, clamp
+from cluster_navi import camera_ring_level, speed_camera_ahead
 import filament_view
 
 
@@ -158,6 +159,14 @@ YEPPEUNI_SCENE_SCALE = 0.9  # user 2026-12-19: 3D road at 90 % in the 이쁘니 
 YEPPEUNI_SCENE_SHIFT_X = 60.0  # design px to the right
 YEPPEUNI_SET_LABEL_SCALE = 0.8  # user 2026-12-22: the word 설정 at 80 % of the 70 px line
 YEPPEUNI_SET_SPEED_SCALE = 0.8  # user 2026-12-22: then the set speed number at 80 % too
+# Speed camera sign (user 2026-12-22): StarPilot's square camera sign, 1 cm right of the speed number.
+YEPPEUNI_CAMERA_GAP_PX = 84.0  # 1 cm on the 9.2-inch TURZX: 1920 px over about 227 mm, 1:1 with the design width
+YEPPEUNI_CAMERA_SIGN_HALF = 46.0  # half the square's side (about 1.1 cm square)
+CAMERA_SIGN_BLACK = (20, 20, 20)
+CAMERA_SIGN_SHADOW = (0, 0, 0, 170)
+CAMERA_RING_NORMAL = (225, 30, 35)
+CAMERA_RING_WARN = (255, 170, 0)
+CAMERA_RING_OVER_ALPHAS = (255, 235, 205, 170, 140, 170, 205, 235)  # StarPilot's red pulse, 16 steps a second
 NAVI_LIVE_PANEL_X = NAVI_LIVE_PANEL_RIGHT - NAVI_LIVE_PANEL_W
 TRIP_REPORT_PANEL_X = NAVI_LIVE_PANEL_X
 TRIP_REPORT_PANEL_Y = 1.0
@@ -4837,6 +4846,54 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin):
         """
         return screen_mode == CLUSTER_SCREEN_MODE_DEFAULT and self._navi_split_wanted(state)
 
+    def _draw_yeppeuni_camera_sign(self, state: ClusterUiState, speed_text: str, speed_x: float, speed_y: float,
+                                   speed_size: float) -> None:
+        """The phone app's speed camera or running section as StarPilot's square sign, 1 cm right of the speed.
+
+        It stands 1 cm right of a two-digit speed and keeps that place below 100 km/h; a three-digit speed pushes it
+        right so the gap stays 1 cm."""
+        dashboard = getattr(state, "navi_dashboard", None)
+        navi = getattr(state, "navi_live", None)
+        if navi is None or dashboard is None or not dashboard.connected:
+            return
+        camera = speed_camera_ahead(navi.speed)
+        if camera is None:
+            return
+        limit, distance, section = camera
+        half = YEPPEUNI_CAMERA_SIGN_HALF
+        ring_w, corner = half * 15.0 / 80.0, half * 30.0 / 80.0  # StarPilot's sign proportions (80 / 15 / 30)
+        speed_w = max(self._measure_text("88", speed_size)[0], self._measure_text(speed_text, speed_size)[0])
+        cx = speed_x + speed_w + YEPPEUNI_CAMERA_GAP_PX + half
+        cy = speed_y
+        level = camera_ring_level(max(0.0, float(state.speed_kph)), float(limit))
+        if level == "over":
+            ring = (*CAMERA_RING_NORMAL, CAMERA_RING_OVER_ALPHAS[int(time.monotonic() * 16) % len(CAMERA_RING_OVER_ALPHAS)])
+        else:
+            ring = CAMERA_RING_WARN if level == "warn" else CAMERA_RING_NORMAL
+
+        def square(x: float, y: float, h: float, color, radius: float) -> None:
+            rect = rl.Rectangle(float(x - h), float(y - h), float(h * 2), float(h * 2))
+            rl.draw_rectangle_rounded(rect, max(radius, 0.0) / h, 16, rl_color(color))
+
+        square(cx + 2.0, cy + 3.0, half + 1.0, CAMERA_SIGN_SHADOW, corner)
+        square(cx, cy, half, ring, corner)
+        square(cx, cy, half - ring_w, WHITE, corner - ring_w)
+        text = str(limit)
+        self._draw_text(text, cx, cy, 50.0 if len(text) < 3 else 38.0, CAMERA_SIGN_BLACK, anchor="center")
+        label = f"{distance / 1000.0:.1f}km" if distance >= 1000 else f"{distance}m"
+        label_size = 28.0
+        label_w = self._measure_text(label, label_size)[0]
+        bar_w = 5.0
+        glyph_w = bar_w * 3 + 8.0 if section else 0.0  # a section shows StarPilot's two bars before the distance
+        left = cx - (label_w + glyph_w) * 0.5
+        label_y = cy + half + 8.0 + label_size * 0.5
+        theme = self._current_theme()
+        if section:
+            bar_h = label_size * 0.62
+            for bx in (left, left + bar_w * 2):
+                rl.draw_rectangle_rec(rl.Rectangle(float(bx), float(label_y - bar_h * 0.5), bar_w, float(bar_h)), rl_color(theme.text))
+        self._draw_text(label, left + glyph_w, label_y, label_size, theme.text)
+
     def _draw_yeppeuni_widgets(self, state: ClusterUiState) -> None:
         theme = self._current_theme()
         engaged = state.cruise_display_state == "engaged"
@@ -4852,7 +4909,8 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin):
         self._draw_text(status_text, x0 + 26.0, 40.0, 28.0, status_color if engaged else theme.muted)
         # Big speed.
         speed = state.display_speed_kph if state.display_speed_kph is not None else state.speed_kph
-        self._draw_text(f"{max(0.0, speed):.0f}", x0 - 4.0, 136.0, 118.0, theme.text)
+        speed_text = f"{max(0.0, speed):.0f}"
+        self._draw_text(speed_text, x0 - 4.0, 136.0, 118.0, theme.text)
         self._draw_text("km/h", x0, 226.0, 28.0, theme.muted)
         # Speed limit sign.
         if state.speed_limit_kph:
@@ -4860,6 +4918,7 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin):
             rl.draw_circle(int(cx), int(cy), radius, rl_color(RED))
             rl.draw_circle(int(cx), int(cy), radius - 7.0, rl_color(WHITE))
             self._draw_text(str(int(state.speed_limit_kph)), cx, cy, 30.0, (20, 20, 20), anchor="center")
+        self._draw_yeppeuni_camera_sign(state, speed_text, x0 - 4.0, 136.0, 118.0)
         # Cruise set speed and follow gap bars.
         cruise = state.cruise_kph if state.cruise_kph else None
         cruise_value = str(cruise) if cruise is not None else "--"
