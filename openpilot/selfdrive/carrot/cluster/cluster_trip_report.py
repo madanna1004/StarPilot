@@ -28,6 +28,11 @@ class TripReportTracker:
         self._onroad = onroad
         return self._last_snapshot
 
+    @property
+    def last_snapshot(self) -> TripReportState:
+        """This drive so far, or the last one once parked (empty after the HUD starts)."""
+        return self._last_snapshot
+
     def reset(self) -> None:
         self._last_t: float | None = None
         self._duration_s = 0.0

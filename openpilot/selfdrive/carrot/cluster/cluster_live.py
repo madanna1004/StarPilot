@@ -30,6 +30,7 @@ from cluster_layout2 import (PhoneManeuverDistance, auto_hold_from_car_state, lo
 from cluster_navi import fresh_carrot_navi, parse_carrot_navi, resolve_navi_speed_limit, safety_sign_ahead
 from cluster_navi_source import NaviIpcMediaSource
 from cluster_obd_turn import ObdTurnReader, with_obd_turn
+from cluster_parked import ParkedReadings
 from cluster_phone_media import PhoneMediaReader, PHONE_MEDIA_DEFAULT_PATHS
 from cluster_route_replay import RouteLogParser, finite_float, frame_to_state, safe_get, safe_optional_float
 from cluster_service_names import RenamedSubMaster, event_field
@@ -771,6 +772,15 @@ class OpenpilotLiveSource:
             if millivolts is not None and 5000.0 < millivolts < 20000.0:
                 out["battery_v"] = millivolts / 1000.0
         return out
+
+    def parked_readings(self) -> ParkedReadings:
+        """What the parked screen shows beside the clock (cluster_parked); a value that is not there stays None."""
+        temp = None
+        if self._service_alive("deviceState"):
+            temp = safe_optional_float(self._service_data("deviceState"), "maxTempC")
+        trip = self.parser.trip_report_tracker.last_snapshot
+        return ParkedReadings(self.screen_inputs().get("battery_v"), temp if temp is not None and temp > 0.0 else None,
+                              trip.distance_m, trip.duration_s)
 
     def layout_ready(self) -> bool:
         """Whether the driving layout has what it draws: the car (carState) and the road (modelV2). Both come a few
