@@ -54,6 +54,7 @@ from cluster_models import (
 from cluster_ego import bolt_lamps, ego_model
 from cluster_gm_camera import GM_CAMERA_BUS, GM_CAMERA_OBJECT_ADDRS, GmCameraObjects
 from cluster_trip_report import TripReportTracker
+from cluster_service_names import STARPILOT_SERVICE_ALIASES
 from cluster_utils import clamp, smoothstep
 from openpilot.selfdrive.controls.lib.cutin_helpers import (
     associate_cutin_tracks,
@@ -1646,7 +1647,7 @@ class RouteLogParser:
                     self._update_car_params(event.carParams)
                     break
         for event in log_schema.Event.read_multiple_bytes(data):
-            event_type = safe_which(event)
+            event_type, field = carrot_which(event)
             if event_type is None:
                 continue
             event_t = float(getattr(event, "logMonoTime", 0)) / 1_000_000_000.0
@@ -1674,19 +1675,19 @@ class RouteLogParser:
             elif event_type == "deviceState":
                 self._update_device_state(event.deviceState)
             elif event_type == "roadCameraState":
-                self._update_road_camera_state(event.roadCameraState)
+                self._update_road_camera_state(getattr(event, field))
             elif event_type == "cameraOdometry":
                 self._update_camera_odometry(event.cameraOdometry, bool(safe_get(event, "valid", True)))
             elif event_type == "livePose":
-                self._update_live_pose(event.livePose, event_t)
+                self._update_live_pose(getattr(event, field), event_t)
             elif event_type == "liveCalibration":
-                self._update_live_calibration(event.liveCalibration, bool(safe_get(event, "valid", True)))
+                self._update_live_calibration(getattr(event, field), bool(safe_get(event, "valid", True)))
             elif event_type == "carParams":
                 self._update_car_params(event.carParams)
             elif event_type == "radarState":
                 self._update_radar_state(event.radarState, event_t)
             elif event_type == "liveTracks":
-                self._update_live_tracks(event.liveTracks, event_t)
+                self._update_live_tracks(getattr(event, field), event_t)
             elif event_type in ("can", "sendcan"):
                 self._update_can_detections(getattr(event, event_type), event_t, event_type)
 
@@ -5462,6 +5463,17 @@ def safe_which(event: Any) -> str | None:
         return event.which()
     except Exception:
         return None
+
+
+# StarPilot's schema names these services differently. Its own logs, and carrotpilot logs read with its schema,
+# carry the StarPilot names: the replay handles both under the carrot name.
+CARROT_SERVICE_NAMES = {starpilot: carrot for carrot, starpilot in STARPILOT_SERVICE_ALIASES.items()}
+
+
+def carrot_which(event: Any) -> tuple[str | None, str | None]:
+    """(the carrot name this replay dispatches on, the event's own field name)."""
+    raw = safe_which(event)
+    return CARROT_SERVICE_NAMES.get(raw, raw), raw
 
 
 def safe_get(obj: Any, name: str, default: Any = None) -> Any:

@@ -265,3 +265,24 @@ def test_decoder_found_without_the_by_path_link(tmp_path=None):
   link = root / "by-path-present"
   link.write_text("")
   assert resolve_decoder_device(str(link), sysfs, dev) == str(link)  # AGNOS 19.8 / carrot: the link, as before
+
+
+def test_replay_reads_starpilot_service_names():
+  sys.path.insert(0, str(CLUSTER))
+  from cluster_route_replay import carrot_which
+
+  class Event:
+    def __init__(self, name):
+      self.name = name
+      setattr(self, name, object())
+
+    def which(self):
+      return self.name
+
+  # StarPilot's own logs, and carrotpilot logs read with StarPilot's schema, use the new names
+  assert carrot_which(Event("extrinsicsCalibration")) == ("liveCalibration", "extrinsicsCalibration")
+  assert carrot_which(Event("deviceMotion")) == ("livePose", "deviceMotion")
+  assert carrot_which(Event("narrowRoadCameraState")) == ("roadCameraState", "narrowRoadCameraState")
+  assert carrot_which(Event("radarTracks")) == ("liveTracks", "radarTracks")
+  assert carrot_which(Event("carState")) == ("carState", "carState")  # unchanged names pass through
+  assert carrot_which(Event("liveCalibration")) == ("liveCalibration", "liveCalibration")  # carrot schema
