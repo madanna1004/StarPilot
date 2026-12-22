@@ -128,6 +128,11 @@ def cluster_hud(started: bool, params: Params, CP: car.CarParams) -> bool:
     return False
 
 
+def carrot_navi_receiver(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # onroad as before; with the external cluster HUD on, parked too, so the HUD shows the app's map while parked
+  return started or cluster_hud(started, params, CP)
+
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -177,7 +182,7 @@ procs = [
   PythonProcess("navd", "openpilot.selfdrive.navigation.navd", navigation),
   PythonProcess("mapsd", "openpilot.selfdrive.navigation.mapsd", navigation),
   PythonProcess("road_speed_limiter", "openpilot.selfdrive.road_speed_limiter", only_onroad),
-  PythonProcess("carrot_navi", "openpilot.starpilot.navigation.carrot_navi_ws", only_onroad),
+  PythonProcess("carrot_navi", "openpilot.starpilot.navigation.carrot_navi_ws", carrot_navi_receiver),
   PythonProcess("vision_slc", "openpilot.starpilot.speed_limits.vision.producer", vision_slc_development),
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", driverview, enabled=(WEBCAM or not PC)),
   PythonProcess("sensord", "openpilot.system.sensord.sensord", sensord_run, enabled=not PC, restart_on_exit=True),

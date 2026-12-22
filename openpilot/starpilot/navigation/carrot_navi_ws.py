@@ -10,6 +10,11 @@ Display only: nothing here changes how the car drives. Only JSON items are enabl
 only guidance/route/status/vehicle/speed are kept); image and map-video streams stay disabled and their paths refused;
 no command, time-sync or keyframe request is ever sent to the app, and
 nothing received is executed. Output: the same STATE_FILE the onroad card reads (onroad_carrot_navi.py).
+
+External cluster HUD (relay, optional): when ClusterHud is 1, openpilot.selfdrive.carrot.navi_hud_relay lets the HUD's
+own receiver choose the manifest (it also enables the images and the map video) and gets a copy of every app message.
+Everything above still happens the same way; the HUD sends nothing to the app but that manifest, and when the HUD is
+off or failing this server falls back to its own manifest. See navi_hud_relay.py.
 """
 import asyncio
 import json
@@ -40,6 +45,7 @@ MAX_CONTROL_BYTES = 256 * 1024
 MAX_JSON_BYTES = 256 * 1024
 MAX_SOCKETS = 16
 REFRESH_S = 1.0      # rewrite the state file this often so the card stays up while values don't change
+RELAY_CHECK_S = 10.0  # how often to check that the HUD relay (if any) is in the live session
 ITEM_TIMEOUT_S = 10.0  # ...but only while an item arrived this recently
 UNMAPPED = ("notification", "straight")  # unknown turn codes still show their text, with a straight arrow
 
@@ -189,8 +195,10 @@ def compose(items: dict) -> dict:
 
 
 class CarrotNaviServer:
-  def __init__(self, port=PORT, state_file=STATE_FILE, discovery=True, log=None):
+  def __init__(self, port=PORT, state_file=STATE_FILE, discovery=True, log=None, relay=None):
     self.port, self.state_file, self.discovery = port, state_file, discovery
+    self.relay = relay  # navi_hud_relay.HudNaviRelay, or None
+    self._app_control = None
     self.log = log or (lambda level, msg: None)
     self.session_id = None
     self.revision = 0
@@ -361,10 +369,25 @@ class CarrotNaviServer:
       pass
 
   async def _refresh(self) -> None:
+    next_relay_check = time.monotonic() + RELAY_CHECK_S
     while True:
       await asyncio.sleep(REFRESH_S)
       if self.items and time.monotonic() - self.last_item <= ITEM_TIMEOUT_S:
         self._write()
+      if self.relay is not None and time.monotonic() >= next_relay_check:
+        next_relay_check = time.monotonic() + RELAY_CHECK_S
+        await self._relay_check()
+
+  async def _relay_check(self) -> None:
+    """The HUD came up (or restarted) after the app's manifest: close the app's control socket once, so the app
+    sends a new requirements_query and the HUD's receiver joins the new session. Rate-limited in the relay."""
+    try:
+      ws = self._app_control
+      if ws is not None and not ws.closed and await self.relay.wants_renegotiation(self.session_id):
+        self.log("info", "carrot_navi: asking the app to renegotiate so the HUD gets the session")
+        await ws.close(code=1012, message=b"renegotiate")
+    except Exception as e:
+      self._log_once(f"relay_check:{type(e).__name__}", "warning", f"carrot_navi: HUD relay check failed: {e}")
 
   async def _announce(self) -> None:
     tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -394,6 +417,7 @@ class CarrotNaviServer:
 
   async def control(self, request):
     ws = await self._open(request, MAX_CONTROL_BYTES)
+    self._app_control = ws
     self.app_version = _text(request.match_info.get("app_version", ""))
     self.control_opens += 1
     if self.control_opens <= 3 or self.control_opens % 100 == 0:
@@ -410,16 +434,23 @@ class CarrotNaviServer:
         if kind != "requirements_query":
           self._log_once(f"raw:{kind}", "info", f"carrot_navi: control {str(msg.data)[:300]}")
         if kind == "requirements_query":
-          try:
-            session, revision = secrets.token_hex(8), self.revision + 1
-            manifest = build_manifest(payload, session, revision)
-          except ValueError as e:
-            self.log("warning", f"carrot_navi: rejected catalog from {self.app_version}: {e}")
-            continue
-          self.offered[session] = {f"{s['kind']}:{s['name']}" for s in manifest["streams"] if s["enabled"]}
+          manifest = None
+          if self.relay is not None:
+            try:
+              manifest = await self.relay.negotiate(msg.data, self.app_version)  # None: the HUD is off or failing
+            except Exception:
+              manifest = None
+          if manifest is None:
+            try:
+              manifest = build_manifest(payload, secrets.token_hex(8), self.revision + 1)
+            except ValueError as e:
+              self.log("warning", f"carrot_navi: rejected catalog from {self.app_version}: {e}")
+              continue
+          session, revision = manifest["session_id"], manifest["revision"]
+          self.offered[session] = {f"{s['kind']}:{s['name']}" for s in manifest["streams"] if s.get("enabled")}
           while len(self.offered) > 8:
             self.offered.pop(next(iter(self.offered)))
-          self.revision = revision
+          self.revision = max(self.revision + 1, revision)
           self._activate(session)
           await ws.send_str(json.dumps(manifest))
         elif kind == "manifest_applied":
@@ -432,9 +463,15 @@ class CarrotNaviServer:
           self._log_once(f"{kind}:{detail}", "warning", f"carrot_navi: app {kind}: {str(detail)[:200]}")
         else:
           self._log_once(f"type:{kind}", "info", f"carrot_navi: app control message {str(kind)[:40]}")
+        if kind != "requirements_query" and self.relay is not None:
+          self.relay.forward_control(msg.data)  # manifest_applied and the like, to the HUD's receiver
         # nothing is ever sent back except the manifest
     finally:
       self.sockets -= 1
+      if self._app_control is ws:  # not replaced by a newer control connection
+        self._app_control = None
+        if self.relay is not None:
+          asyncio.create_task(self.relay.close_control())
       self._log_once(f"close:{ws.close_code}", "info", f"carrot_navi: control closed, code {ws.close_code}")
     return ws
 
@@ -462,11 +499,15 @@ class CarrotNaviServer:
     if session != self.session_id or f"{kind}:{name}" not in self.enabled:
       return await self._reject(request, kind, name)
     ws = await self._open(request, 8 * 1024 * 1024)
+    relay = self.relay.open_stream(kind, session, name) if self.relay is not None else None
     try:
-      async for _ in ws:
-        pass
+      async for msg in ws:
+        if relay is not None and msg.type == WSMsgType.BINARY:
+          relay.offer(msg.data)  # the HUD's map video and images; never awaited here
     finally:
       self.sockets -= 1
+      if relay is not None:
+        asyncio.create_task(relay.close())
     return ws
 
   async def index(self, request):
@@ -493,10 +534,13 @@ class CarrotNaviServer:
     if session != self.session_id or f"json:{name}" not in self.enabled:
       return await self._reject(request, "json", name)
     ws = await self._open(request, MAX_JSON_BYTES)
+    relay = self.relay.open_stream("json", session, name) if self.relay is not None else None
     try:
       async for msg in ws:
         if msg.type != WSMsgType.TEXT:
           continue
+        if relay is not None:
+          relay.offer(msg.data)  # copy for the HUD's receiver; never awaited here
         try:
           payload = json.loads(msg.data)
         except ValueError:
@@ -518,6 +562,8 @@ class CarrotNaviServer:
           self._write()
     finally:
       self.sockets -= 1
+      if relay is not None:
+        asyncio.create_task(relay.close())
     return ws
 
   # --- lifecycle ---------------------------------------------------------------------------------------------
@@ -539,6 +585,11 @@ class CarrotNaviServer:
   async def stop(self) -> None:
     for task in self._tasks:
       task.cancel()
+    if self.relay is not None:
+      try:
+        await self.relay.close()
+      except Exception:
+        pass
     if self._runner is not None:
       await self._runner.cleanup()
     try:
@@ -553,7 +604,13 @@ async def _main() -> None:
   def log(level, msg):
     getattr(cloudlog, level)(msg)
 
-  server = CarrotNaviServer(log=log)
+  relay = None
+  try:  # the external cluster HUD's copy (ClusterHud=1); without it this server is unchanged
+    from openpilot.selfdrive.carrot.navi_hud_relay import HudNaviRelay
+    relay = HudNaviRelay(log=log)
+  except Exception as e:
+    cloudlog.warning(f"carrot_navi: no HUD relay: {e}")
+  server = CarrotNaviServer(log=log, relay=relay)
   stop = asyncio.Event()
   loop = asyncio.get_running_loop()
   for sig in (signal.SIGTERM, signal.SIGINT):

@@ -202,3 +202,38 @@ def test_h264_bridges_built_for_the_comma():
   assert (REPO / "openpilot" / "common" / "poll_timeout.h").is_file()
   pipeline = (CLUSTER / "cluster_h264_pipeline.py").read_text(encoding="utf-8")
   assert '"system" / "loggerd" / "libcluster_h264_encoder_bridge.so"' in pipeline
+
+
+def test_navi_receiver_runs_parked_only_with_the_hud():
+  text = (OPENPILOT / "system" / "manager" / "process_config.py").read_text(encoding="utf-8")
+  assert 'PythonProcess("carrot_navi", "openpilot.starpilot.navigation.carrot_navi_ws", carrot_navi_receiver)' in text
+  tree = ast.parse(text)
+  fns = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("cluster_hud", "carrot_navi_receiver")]
+  namespace: dict = {"Params": object, "car": SimpleNamespace(CarParams=object)}  # one dict: the functions call each other
+  exec(compile(ast.Module(body=fns, type_ignores=[]), "process_config", "exec"), namespace)
+  receiver = namespace["carrot_navi_receiver"]
+
+  class P:
+    def __init__(self, value):
+      self.value = value
+
+    def get(self, key, block=False, return_default=False):
+      return self.value
+
+  assert receiver(True, P(0), None) is True    # onroad, as before
+  assert receiver(False, P(0), None) is False  # parked without the HUD, as before
+  assert receiver(False, P(1), None) is True   # parked with the HUD: the map shows while parked
+
+
+def test_hud_gets_navi_through_the_relay_on_starpilot():
+  autorun = (CLUSTER.parent / "cluster_autorun.py").read_text(encoding="utf-8")
+  assert "args.extend(_navi_relay_args())" in autorun
+  for flag in ('"--navi-overlay"', '"--navi-no-beacon"', '"--navi-map-params"', "HUD_NAVI_HOST", "HUD_NAVI_PORT"):
+    assert flag in autorun, flag
+  assert '"carrotNavi" in SERVICE_LIST' in autorun  # carrotpilot keeps reading carrotNavi as before
+  main = (CLUSTER / "main.py").read_text(encoding="utf-8")
+  assert '"--navi-map-params"' in main and "map_config=_navi_map_config_from_params() if navi_map_params" in main
+  relay = (CLUSTER.parent / "navi_hud_relay.py").read_text(encoding="utf-8")
+  assert 'HUD_NAVI_HOST = "127.0.0.1"' in relay  # never on the phone's network
+  ws = (OPENPILOT / "starpilot" / "navigation" / "carrot_navi_ws.py").read_text(encoding="utf-8")
+  assert "relay = HudNaviRelay(log=log)" in ws and "CarrotNaviServer(log=log, relay=relay)" in ws

@@ -156,6 +156,17 @@ except Exception:
     TICI = False
 
 
+def _navi_map_config_from_params() -> tuple[str, str, int, int, float] | None:
+    """Map theme, type, refresh, bitrate and screen center from the ClusterNaviMap* params, as carrot_navi reads them."""
+    try:
+        from openpilot.selfdrive.carrot.carrot_navi import ClusterNaviMapParamReader
+
+        return ClusterNaviMapParamReader().read()
+    except Exception as exc:
+        print(f"[cluster] navi map params unavailable, using defaults: {exc}", flush=True)
+        return None
+
+
 def live_debug_panel_enabled(screen_mode: int) -> bool:
     return screen_mode == CLUSTER_SCREEN_MODE_DEBUG
 
@@ -907,6 +918,7 @@ def run_demo(
     navi_beacon_enabled: bool,
     navi_map_theme: str,
     navi_overlay_enabled: bool,
+    navi_map_params: bool,
     navi_publish_cereal: bool,
     output_mode: str,
     controller_index: int,
@@ -1201,6 +1213,7 @@ def run_demo(
             beacon_enabled=navi_beacon_enabled,
             publish_cereal=navi_publish_cereal,
             map_theme=navi_map_theme,
+            map_config=_navi_map_config_from_params() if navi_map_params else None,
         )
     if live_source is not None:
         live_source.set_profile_enabled(profile_render)
@@ -2380,6 +2393,11 @@ def parse_args() -> argparse.Namespace:
         help="Receive live Carrot navigation while keeping the selected route/live vehicle input.",
     )
     parser.add_argument(
+        "--navi-map-params",
+        action="store_true",
+        help="Map theme, type, refresh and bitrate from the ClusterNaviMap* params, as carrot_navi reads them.",
+    )
+    parser.add_argument(
         "--navi-publish-cereal",
         action="store_true",
         help=argparse.SUPPRESS,
@@ -2985,6 +3003,7 @@ def main(*, exit_on_error: bool = True) -> None:
             not args.navi_no_beacon,
             args.navi_map_theme,
             args.navi_overlay,
+            args.navi_map_params,
             args.navi_publish_cereal,
             args.output,
             args.controller_index,

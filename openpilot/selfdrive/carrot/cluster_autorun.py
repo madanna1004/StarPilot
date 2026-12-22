@@ -235,6 +235,21 @@ def _encoder_args(encoder_mode: int) -> list[str]:
     return ["--usb-codec", "jpeg", "--usb-jpeg-quality", "68"]
 
 
+def _navi_relay_args() -> list[str]:
+    """StarPilot: its cereal has no carrotNavi, so the HUD runs carrotpilot's navi receiver itself on a local port and
+    StarPilot's carrot_navi_ws copies the app's traffic to it (selfdrive/carrot/navi_hud_relay.py)."""
+    try:
+        from openpilot.cereal.services import SERVICE_LIST
+        if "carrotNavi" in SERVICE_LIST:
+            return []  # carrotpilot: the HUD reads carrotNavi and carrotNaviMedia as before
+        from openpilot.selfdrive.carrot.navi_hud_relay import HUD_NAVI_HOST, HUD_NAVI_PORT
+    except Exception as exc:
+        print(f"[cluster_autorun] navi relay unavailable: {exc}", flush=True)
+        return []
+    return ["--navi-overlay", "--navi-host", HUD_NAVI_HOST, "--navi-port", str(HUD_NAVI_PORT), "--navi-no-beacon",
+            "--navi-map-params"]
+
+
 def _cluster_args(
     hud_mode: int,
     configured_encoder_mode: int,
@@ -257,6 +272,7 @@ def _cluster_args(
     if output_mode in ("usb", "both"):
         args[4:4] = _encoder_args(active_encoder_mode)
         args.extend(["--usb-display-fps", str(fps)])
+    args.extend(_navi_relay_args())
     return args
 
 

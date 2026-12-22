@@ -671,12 +671,18 @@ class NaviSimulatorSource:
         beacon_enabled: bool = True,
         publish_cereal: bool = False,
         map_theme: str = "dark",
+        map_config: tuple[str, str, int, int, float] | None = None,
     ) -> None:
         self.host = host
         self.port = int(port)
         self.advertise_ip = advertise_ip or detect_advertise_ip(host)
         self.endpoint = f"{self.advertise_ip}:{self.port}"
-        self.receiver = CarrotNaviReceiver(port=self.port, map_theme=map_theme)
+        if map_config is None:
+            self.receiver = CarrotNaviReceiver(port=self.port, map_theme=map_theme)
+        else:  # (theme, type, hz, bitrate kbps, screen center ratio), as carrot_navi's ClusterNaviMapParamReader reads
+            theme, map_type, map_hz, map_bitrate_kbps, center_ratio = map_config
+            self.receiver = CarrotNaviReceiver(port=self.port, map_theme=theme, map_type=map_type, map_hz=map_hz,
+                                               map_bitrate_kbps=map_bitrate_kbps, screen_center_y_ratio=center_ratio)
         self.server = EmbeddedNaviReceiverServer(self.receiver, host, self.port)
         self.beacon = DiscoveryBeacon(self.advertise_ip) if beacon_enabled else None
         self._simulator = ClusterSimulator()
