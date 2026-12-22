@@ -2,8 +2,11 @@
 and in StarPilot's default layout, which the comma draws when no layout is saved (2026-12-22)."""
 import ast
 import importlib
+import importlib.util
 import inspect
+import json
 import unittest
+from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
 
@@ -259,6 +262,77 @@ class TestCameraSource(unittest.TestCase):
 
   def test_nothing_when_neither_has_one(self):
     self.assertIsNone(self.pick(None, None))
+
+
+
+# The layout the user set on 2026-12-22, kept in bolt_custom/layout (restore_layout.py saves it after a reinstall):
+# clock top left, speed-limit card right of it, speed centred at the top, wheel top right, phone navi card bottom right.
+LAYOUT_FILE = Path(__file__).resolve().parents[2] / "layout" / "onroad_layout.json"
+# Ink boxes (x, y, w, h) measured from the comma UI's own preview of that layout, 2160 x 1080, 2026-12-22.
+LAYOUT_1222_INK = {"clock": (81.0, 53.0, 412.0, 214.0), "cruise_limits": (543.0, 52.0, 183.0, 227.0),
+                   "current_speed": (883.0, 58.0, 394.0, 174.0), "steering_wheel": (1933.0, 119.0, 103.0, 103.0)}
+SPEED_RIGHT = 1105.0  # right edge of the speed number, just left of the line before MAX: the number grows left
+DIGIT_WIDTH = 111.0   # "49" drew 222 px wide
+
+
+def layout_1222():
+  return oc.validate_document(json.loads(LAYOUT_FILE.read_text(encoding="utf-8")))
+
+
+class TestLayout1222(unittest.TestCase):
+  def test_saved_file_is_a_valid_layout(self):
+    doc = layout_1222()
+    large = doc["layouts"]["large"]
+    self.assertTrue(doc["centerSpeedDisplay"])
+    self.assertTrue(doc["clock24Hour"])  # "7:30 PM" at this size runs off the left edge; "19:30" fits
+    self.assertTrue(large["clock"]["enabled"])
+    self.assertFalse(large["nav_card"]["enabled"])  # StarPilot's Mapbox card off; its x, y place the phone card
+    self.assertLessEqual(len(json.dumps(doc, separators=(",", ":"))), oc.MAX_BYTES)
+
+  def test_top_row_left_to_right_without_touching(self):
+    row = [LAYOUT_1222_INK[key] for key in ("clock", "cruise_limits", "current_speed", "steering_wheel")]
+    for left, right in zip(row, row[1:]):
+      with self.subTest(left=left, right=right):
+        self.assertGreaterEqual(right[0] - (left[0] + left[2]), 30)
+    x, _, w, _ = LAYOUT_1222_INK["cruise_limits"]
+    self.assertGreaterEqual(SPEED_RIGHT - 3 * DIGIT_WIDTH - (x + w), 30)  # a three-digit km/h speed still clears it
+
+  def test_speed_centred(self):
+    x, _, w, _ = LAYOUT_1222_INK["current_speed"]
+    self.assertLess(abs(x + w / 2 - VIEWPORT / 2), 10)
+
+  def test_camera_sign_under_the_speed_clear_of_the_rest(self):
+    from openpilot.starpilot.ui import onroad_carrot_navi as navi
+    doc = layout_1222()
+    sx, sy, sw, sh = LAYOUT_1222_INK["current_speed"]
+    # NDA's traffic-light row (onroad_traffic_signal) would share this spot; the car's TMAP feed has none.
+    others = [*LAYOUT_1222_INK.items(), ("phone navi card", navi.card_rect(state(doc))), ("lead distance", LEAD_DISTANCE),
+              ("centre lanes", CENTRE_LANES)]
+    for width in (150.0, 270.0, 330.0):
+      box = sign_box(doc, width)
+      self.assertGreaterEqual(box[1], sy + sh)
+      self.assertLess(box[1] - (sy + sh), 60)
+      for name, other in others:
+        with self.subTest(width=width, other=name):
+          self.assertFalse(overlap(box, other))
+
+  def test_phone_navi_card_bottom_right(self):
+    from openpilot.starpilot.ui import onroad_carrot_navi as navi
+    x, y, w, h = navi.card_rect(state(layout_1222()))
+    self.assertEqual((x + w, y + h), (2130.0, 1050.0))
+    for name, other in (("wheel", LAYOUT_1222_INK["steering_wheel"]), ("lead distance", LEAD_DISTANCE),
+                        ("following distance", DEFAULT_INK["following_distance"]), ("driver monitor", DEFAULT_INK["driver_monitor"])):
+      with self.subTest(other=name):
+        self.assertFalse(overlap((x, y, w, h), other))
+    # The card is only as wide as its text; at its widest (a long name) its left edge reaches the torque bar's tip.
+    tx, _, tw, _ = DEFAULT_INK["torque_bar"]
+    self.assertLessEqual(tx + tw - x, 24)
+
+  def test_restore_script_names_exist(self):
+    spec = importlib.util.spec_from_file_location("restore_layout", LAYOUT_FILE.with_name("restore_layout.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    self.assertEqual(module.LAYOUT_FILE, LAYOUT_FILE)
 
 
 if __name__ == "__main__":

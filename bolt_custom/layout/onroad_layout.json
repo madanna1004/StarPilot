@@ -1,0 +1,220 @@
+{
+ "version": 21,
+ "clock24Hour": true,
+ "reduceMotion": false,
+ "palette": {
+  "cardFill": "#000000A6",
+  "cardBorder": "#C4CDD0B4",
+  "text": "#FFFFFFFF"
+ },
+ "roadColors": {
+  "large": {},
+  "compact": {}
+ },
+ "widgetColors": {
+  "large": {},
+  "compact": {}
+ },
+ "layouts": {
+  "large": {
+   "current_speed": {
+    "x": 700.0,
+    "y": 30,
+    "enabled": true,
+    "scale": 100,
+    "opacity": 0
+   },
+   "cruise_limits": {
+    "x": 515.0,
+    "y": 40.0,
+    "enabled": true,
+    "scale": 100,
+    "opacity": 0
+   },
+   "steering_wheel": {
+    "x": 1589,
+    "y": 75,
+    "enabled": true,
+    "size": 192
+   },
+   "driver_monitor": {
+    "x": 270,
+    "y": 840,
+    "enabled": true,
+    "size": 128
+   },
+   "following_distance": {
+    "x": 88,
+    "y": 804,
+    "enabled": true
+   },
+   "torque_bar": {
+    "x": 427,
+    "y": 759,
+    "enabled": true
+   },
+   "pip_left": {
+    "x": 54,
+    "y": 426,
+    "enabled": true
+   },
+   "pip_right": {
+    "x": 1206,
+    "y": 426,
+    "enabled": true
+   },
+   "driving_mode_descriptions": {
+    "x": 640,
+    "y": 344,
+    "enabled": false
+   },
+   "clock": {
+    "x": -120,
+    "y": 30,
+    "enabled": true
+   },
+   "stopped_timer": {
+    "x": 600,
+    "y": 520,
+    "enabled": false
+   },
+   "weather": {
+    "x": 640,
+    "y": 540,
+    "enabled": false
+   },
+   "nav_card": {
+    "x": 1270.0,
+    "y": 718.0,
+    "enabled": false
+   },
+   "nav_map": {
+    "x": 1230,
+    "y": 625,
+    "enabled": false,
+    "width": 560,
+    "height": 420,
+    "opacity": 50
+   },
+   "uniden_alerts": {
+    "transparency": 8,
+    "hide_when_no_alert": true,
+    "scale": 100,
+    "x": 700,
+    "y": 780,
+    "enabled": false
+   },
+   "jetlink_status": {
+    "x": 30,
+    "y": 650,
+    "enabled": false,
+    "opacity": 85
+   },
+   "network_signal": {
+    "x": 1624,
+    "y": 290,
+    "enabled": false,
+    "opacity": 85,
+    "size": "ring",
+    "scale": 100,
+    "bluetooth": true,
+    "wifiName": false
+   },
+   "cem_gauge": {
+    "x": 56,
+    "y": 536,
+    "enabled": true
+   },
+   "rear_fog": {
+    "x": 165,
+    "y": 294,
+    "enabled": true
+   }
+  },
+  "compact": {
+   "max_speed": {
+    "x": 6,
+    "y": 6,
+    "enabled": true
+   },
+   "speed_limit": {
+    "x": 314,
+    "y": 10,
+    "enabled": true
+   },
+   "steering_wheel": {
+    "x": 27,
+    "y": 170,
+    "enabled": true,
+    "size": 50
+   },
+   "driver_monitor": {
+    "x": 22,
+    "y": 16,
+    "enabled": true,
+    "size": 60
+   },
+   "torque_bar": {
+    "x": 146,
+    "y": 161,
+    "enabled": true
+   },
+   "model_confidence": {
+    "x": 476,
+    "y": 0,
+    "enabled": true
+   },
+   "conditional_mode": {
+    "x": 476,
+    "y": 80,
+    "enabled": true
+   },
+   "following_distance": {
+    "x": 476,
+    "y": 160,
+    "enabled": true
+   },
+   "pip_left": {
+    "x": 0,
+    "y": 0,
+    "enabled": true
+   },
+   "driving_mode_descriptions": {
+    "x": 154,
+    "y": 0,
+    "enabled": false
+   },
+   "clock": {
+    "x": 330,
+    "y": 3,
+    "enabled": false
+   },
+   "stopped_timer": {
+    "x": 18,
+    "y": 48,
+    "enabled": false
+   },
+   "weather": {
+    "x": 172,
+    "y": 174,
+    "enabled": false
+   },
+   "nav_card": {
+    "x": 96,
+    "y": 16,
+    "enabled": true
+   },
+   "nav_chip": {
+    "x": 244,
+    "y": 18,
+    "enabled": true
+   },
+   "rear_fog": {
+    "x": 220,
+    "y": 12,
+    "enabled": true
+   }
+  }
+ },
+ "centerSpeedDisplay": true
+}
