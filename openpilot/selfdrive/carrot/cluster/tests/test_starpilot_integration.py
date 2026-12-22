@@ -187,3 +187,18 @@ def test_hud_raylib_dir_goes_first_when_present():
       os.environ.pop("PYTHONPATH", None)
     else:
       os.environ["PYTHONPATH"] = saved_env
+
+
+def test_h264_bridges_built_for_the_comma():
+  loggerd = REPO / "openpilot" / "system" / "loggerd"
+  sconscript = (loggerd / "SConscript").read_text(encoding="utf-8")
+  rule = sconscript[sconscript.index('if arch == "comma_arm64":\n  bridge_libs'):]
+  for name in ("cluster_h264_encoder_bridge", "cluster_h264_decoder_bridge"):
+    assert f"'{name}'" in rule, name
+  for source in ("encoder/cluster_h264_encoder_bridge.cc", "encoder/cluster_h264_encoder.cc",
+                 "decoder/cluster_h264_decoder_bridge.cc", "decoder/cluster_h264_decoder.cc"):
+    text = (loggerd / source).read_text(encoding="utf-8")
+    assert "third_party/linux/include/v4l2-controls.h" not in text, source  # StarPilot has no copy there
+  assert (REPO / "openpilot" / "common" / "poll_timeout.h").is_file()
+  pipeline = (CLUSTER / "cluster_h264_pipeline.py").read_text(encoding="utf-8")
+  assert '"system" / "loggerd" / "libcluster_h264_encoder_bridge.so"' in pipeline

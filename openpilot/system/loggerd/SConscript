@@ -18,5 +18,13 @@ env.Program('loggerd', ['loggerd.cc'], LIBS=libs, FRAMEWORKS=frameworks)
 env.Program('encoderd', ['encoderd.cc'], LIBS=libs, FRAMEWORKS=frameworks)
 env.Program('bootlog.cc', LIBS=libs, FRAMEWORKS=frameworks)
 
+# external cluster HUD (carrotpilot): the comma's V4L2 H.264 encoder and decoder, loaded by the HUD through ctypes
+if arch == "comma_arm64":
+  bridge_libs = [common, messaging, visionipc, 'pthread', 'z', 'm', 'zstd']
+  env.SharedLibrary('cluster_h264_encoder_bridge',
+                    ['encoder/cluster_h264_encoder_bridge.cc', 'encoder/cluster_h264_encoder.cc'], LIBS=bridge_libs)
+  env.SharedLibrary('cluster_h264_decoder_bridge',
+                    ['decoder/cluster_h264_decoder_bridge.cc', 'decoder/cluster_h264_decoder.cc'], LIBS=bridge_libs)
+
 if GetOption('extras'):
   env.Program('tests/test_model_metadata', ['tests/test_model_metadata.cc'], LIBS=libs, FRAMEWORKS=frameworks)
