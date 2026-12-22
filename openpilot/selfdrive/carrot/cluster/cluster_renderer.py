@@ -4912,12 +4912,7 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin):
         speed_text = f"{max(0.0, speed):.0f}"
         self._draw_text(speed_text, x0 - 4.0, 136.0, 118.0, theme.text)
         self._draw_text("km/h", x0, 226.0, 28.0, theme.muted)
-        # Speed limit sign.
-        if state.speed_limit_kph:
-            cx, cy, radius = x0 + 158.0, 226.0, 36.0
-            rl.draw_circle(int(cx), int(cy), radius, rl_color(RED))
-            rl.draw_circle(int(cx), int(cy), radius - 7.0, rl_color(WHITE))
-            self._draw_text(str(int(state.speed_limit_kph)), cx, cy, 30.0, (20, 20, 20), anchor="center")
+        # The round road speed limit sign under the speed was removed (user, 2026-12-22): only the square camera sign.
         self._draw_yeppeuni_camera_sign(state, speed_text, x0 - 4.0, 136.0, 118.0)
         # Cruise set speed and follow gap bars.
         cruise = state.cruise_kph if state.cruise_kph else None
