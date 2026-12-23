@@ -86,10 +86,24 @@ def steering_learning(started: bool, params: Params, CP: car.CarParams) -> bool:
   return preference.valid and preference.enabled
 
 
+def sign_reader_dropped(CP: car.CarParams) -> bool:
+  """Local (user, 2026-12-23): the camera traffic-sign reader stays off on the 2018-21 Bolt EV with a pedal.
+
+  It took about 40 % of a core whatever it looked for. In 65 recorded minutes it reported one speed, 45 km/h, which
+  Korean roads do not use, and never confirmed a STOP sign. The red-light stop does not need it: that one comes from
+  the driving model alone (enhanced_stop_runtime), and ran the same with and without the reader's results.
+  """
+  from opendbc.car.gm.values import CAR, is_bolt_pedal_profile
+
+  return bool(getattr(CP, 'carFingerprint', None) == CAR.CHEVROLET_BOLT_CC_2018_2021 and is_bolt_pedal_profile(CP))
+
+
 def vision_slc_development(started: bool, params: Params, CP: car.CarParams) -> bool:
   from openpilot.starpilot.feature_runtime import enabled as feature_enabled
 
-  return started and (feature_enabled(params, CP, 'vision', os.environ) or feature_enabled(params, CP, 'vision_stop', os.environ))
+  if not started or sign_reader_dropped(CP):
+    return False
+  return bool(feature_enabled(params, CP, 'vision', os.environ) or feature_enabled(params, CP, 'vision_stop', os.environ))
 
 
 def galaxy_local(started: bool, params: Params, CP: car.CarParams) -> bool:
