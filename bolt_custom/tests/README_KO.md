@@ -14,6 +14,7 @@
 | `pure/test_display_only.py` | 폰의 경로·회전·차로·구간 정보는 화면 표시에만 쓴다 |
 | `pure/test_navi_app_data.py` | 폰 앱이 보낸 카메라·차로·안내를 바르게 읽고 잘못된 값은 버린다 |
 | `pure/test_navi_link.py` | 연결은 살아 있는데 값이 없는 폰을 다시 연결하게 하고(점점 뜸하게), 지도 프레임을 놓치면 다음 키프레임까지 기다린다 |
+| `pure/test_hud_brightness.py` | HUD 자동 밝기가 comma 3 카메라에 맞게 낮에는 100 %, 밤에도 80 % 아래로 내려가지 않는다. comma 4 값은 그대로다 |
 | `vehicle/test_planner.py` | 출발·회전 가속 제한, 실제 플래너의 카메라 감속 |
 | `vehicle/test_lead_sim.py` | 회생제동만 있는 이 차가 앞차 뒤에 정차한다 (평지·내리막) |
 | `vehicle/test_bolt_car.py` | 페달, 크루즈 취소 버튼, 기어, 저속 조향 |
