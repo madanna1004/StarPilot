@@ -57,6 +57,16 @@ class TestComma3Brightness(unittest.TestCase):
     for setting in (1, 5, 50, 100):
       self.assertEqual(self.settle(100.0, True, setting=setting), setting)
 
+  def test_the_comma_screen_has_the_same_floor_on_the_comma_3_only(self):
+    source = (ROOT / "openpilot/selfdrive/ui/ui_state.py").read_text(encoding="utf-8")
+    names = ("MICI_NIGHT_MODE", "COMMA3", "BACKLIGHT_OFFROAD", "BACKLIGHT_MIN")
+    lines = [line for line in source.splitlines() if line.split(" = ")[0] in names]
+    self.assertEqual(len(lines), 4)
+    for device, parked, floor in (("tici", 80, 80), ("tizi", 50, 30), ("mici", 65, 30)):
+      scope = {"HARDWARE": SimpleNamespace(get_device_type=lambda device=device: device)}
+      exec("\n".join(lines), scope)
+      self.assertEqual((scope["BACKLIGHT_OFFROAD"], scope["BACKLIGHT_MIN"]), (parked, floor), device)
+
   def test_the_hud_uses_them(self):
     source = MAIN.read_text(encoding="utf-8")
     self.assertIn("cluster_camera_brightness(comma3)", source)

@@ -28,8 +28,11 @@ from openpilot.starpilot.models.jetlink_status import JetlinkStatusFeed
 from openpilot.tools.replay.display_clock import BOOT_TIME_SERVICES, DisplayClockReader
 
 MICI_NIGHT_MODE = HARDWARE.get_device_type() == "mici"
-BACKLIGHT_OFFROAD = 65 if MICI_NIGHT_MODE else 50
-BACKLIGHT_MIN = 30
+# Local (Bolt, 2026-12-23): the comma 3's camera reads its end stop from nightfall on, so automatic brightness sat at its
+# floor all evening (30 %, and 50 % parked). The driver found that too dark.
+COMMA3 = HARDWARE.get_device_type() == "tici"
+BACKLIGHT_OFFROAD = 65 if MICI_NIGHT_MODE else 80 if COMMA3 else 50
+BACKLIGHT_MIN = 80 if COMMA3 else 30
 PARAM_UPDATE_TIME = 1 / 5.0
 
 
