@@ -24,7 +24,9 @@ from openpilot.common.hardware import HARDWARE, PC
 from openpilot.system.ui.lib.multilang import FONT_FALLBACK_LANGUAGES, TRANSLATIONS_DIR, multilang
 from openpilot.common.realtime import Ratekeeper
 
-_DEFAULT_FPS = int(os.getenv("FPS", {'tizi': 20}.get(HARDWARE.get_device_type(), 60)))
+# Local (2026-12-23): 'tici' (comma 3) as 'tizi' (3X, the same chip and screen). It reaches 17 fps while driving, so with
+# 60 it never rested, and every hold and fade counted in frames ran 3.5 times too slow (lead marker, warnings).
+_DEFAULT_FPS = int(os.getenv("FPS", {'tizi': 20, 'tici': 20}.get(HARDWARE.get_device_type(), 60)))
 FPS_LOG_INTERVAL = 5  # Seconds between logging FPS drops
 AUTO_TIMING_DURATION = 6.0
 AUTO_TIMING_COOLDOWN = 60.0

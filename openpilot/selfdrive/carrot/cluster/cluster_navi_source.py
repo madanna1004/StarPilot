@@ -19,6 +19,7 @@ from openpilot.selfdrive.carrot.carrot_navi import (
     create_app,
 )
 from openpilot.selfdrive.carrot.carrot_navi_cereal import build_carrot_navi_payload
+from openpilot.selfdrive.carrot.navi_hud_relay import has_idr
 
 from cluster_h264_decoder import HardwareH264DecoderError, create_tici_h264_decoder
 from cluster_models import (
@@ -694,6 +695,8 @@ class NaviSimulatorSource:
         self._media: dict[str, NaviMediaFrame] = {}
         self._media_epoch = 0
         self._h264_requested_sequences: dict[str, int] = {}
+        self._h264_configs: dict[str, ItemRecord] = {}
+        self._h264_started: set[str] = set()  # streams that have had a key frame since they last began
         self._h264_worker = H264DecodeWorker()
         self._map_frame_age_ms: int | None = None
         self._map_stream_stalled = False
@@ -727,13 +730,15 @@ class NaviSimulatorSource:
         now_s = time.monotonic()
         dt = max(0.001, min(0.25, now_s - self._last_update_s))
         self._last_update_s = now_s
-        snapshot = self.receiver.dashboard_snapshot()
+        snapshot = self.receiver.dashboard_snapshot(drain_media=self._publisher is None)
+        media_updates = snapshot.pop("media_updates")
         self._last_snapshot = snapshot
         session_id = str(snapshot.get("session_id", ""))
         connected = bool(snapshot.get("connected"))
         if session_id != self._last_session_id:
             self._last_session_id = session_id
             self._last_media_generation = -1
+            self._h264_configs.clear()
             self._clear_media()
         elif not connected and (self._media or self._h264_requested_sequences):
             self._clear_media()
@@ -743,7 +748,7 @@ class NaviSimulatorSource:
             self._navi_live = parse_carrot_navi(payload, now=now_s)
         if int(snapshot["media_generation"]) != self._last_media_generation:
             self._last_media_generation = int(snapshot["media_generation"])
-            self._update_media(snapshot)
+            self._update_media(snapshot, media_updates)
         self._apply_h264_results()
         self._update_map_liveness(snapshot)
 
@@ -792,6 +797,7 @@ class NaviSimulatorSource:
         self._media.clear()
         self._media_epoch += 1
         self._h264_requested_sequences.clear()
+        self._h264_started.clear()
         self._h264_worker.reset()
         self._map_frame_age_ms = None
         self._map_stream_stalled = False
@@ -813,18 +819,27 @@ class NaviSimulatorSource:
         if self._map_stream_stalled:
             self._media.pop("render:map_main", None)
 
-    def _update_media(self, snapshot: dict[str, Any]) -> None:
-        records: dict[str, ItemRecord] = snapshot["records"]
+    def _update_media(self, snapshot: dict[str, Any], updates: list[ItemRecord]) -> None:
+        """Handle every image and map frame that arrived since the last HUD frame, in order.
+
+        Local fix (2026-12-23): only the newest record of each stream was looked at. The map is a 10 Hz video and the
+        HUD also draws at 10 Hz, so now and then two map frames came between two HUD frames and the first was never
+        decoded. Every later frame builds on the one before, so the map smeared until the next key frame (up to 2 s).
+        With a cereal publisher, which takes the records itself, the newest ones are all there is, as before.
+        """
         configs: dict[str, ItemRecord] = snapshot["binary_configs"]
-        for kind, name in CATALOG:
-            if kind == "json":
-                continue
-            key = f"{kind}:{name}"
-            record = records.get(key)
-            if record is None:
+        if self._publisher is not None:
+            records: dict[str, ItemRecord] = snapshot["records"]
+            updates = [records[key] for key in (f"{kind}:{name}" for kind, name in CATALOG if kind != "json")
+                       if key in records]
+        for record in updates:
+            key = f"{record.kind}:{record.name}"
+            if record.message_type == 2:
+                self._h264_configs[key] = record
                 continue
             if not record.present:
                 self._h264_requested_sequences[key] = record.sequence
+                self._h264_started.discard(key)
                 self._h264_worker.discard(key)
                 self._media[key] = NaviMediaFrame(
                     key=key,
@@ -835,7 +850,7 @@ class NaviSimulatorSource:
                 continue
             if self._h264_requested_sequences.get(key) == record.sequence:
                 continue
-            frame = self._decode_media_record(key, record, configs.get(key))
+            frame = self._decode_media_record(key, record, self._h264_configs.get(key) or configs.get(key))
             if frame is not None:
                 self._media[key] = frame
 
@@ -869,6 +884,12 @@ class NaviSimulatorSource:
         if record.message_type != 3 or not payload:
             return None
         self._h264_requested_sequences[key] = record.sequence
+        keyframe = bool(record.flags & H264_FLAG_KEYFRAME)
+        if key not in self._h264_started:
+            keyframe = keyframe or has_idr(payload)
+            if not keyframe:
+                return None  # joined in the middle of the video: nothing to build on yet
+            self._h264_started.add(key)
         self._h264_worker.submit(
             _H264DecodeRequest(
                 epoch=self._media_epoch,
@@ -877,7 +898,7 @@ class NaviSimulatorSource:
                 payload=payload,
                 config_payload=config.payload if config is not None and config.payload else b"",
                 config_sequence=config.sequence if config is not None else -1,
-                keyframe=bool(record.flags & H264_FLAG_KEYFRAME),
+                keyframe=keyframe,
                 width=record.width,
                 height=record.height,
             )
