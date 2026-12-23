@@ -4,7 +4,8 @@ Replaces the stopped timer (its layout entry is switched off; this card sits in 
 Data: radarState.leadOne from the UI's SubMaster. On the 2019 Bolt there is no front radar, so the distance is
 the vision model's estimate. Nothing here feeds back into control.
 
-Card: "앞차" + distance (whole metres under 30 m, then 5 m steps), and one line underneath:
+Card: "앞차" + distance in whole metres (2026-12-23: 5 m steps from 30 m on kept one number up for 7.5 s, which
+looked like a frozen screen), and one line underneath:
   moving   - closing/opening speed (or "같은 속도") and the time gap in seconds
   stopped  - "앞차 출발" in green when the lead pulls away, otherwise nothing
 Colours: white; amber when closing with a time gap under 1.0 s; red under 0.6 s.
@@ -138,7 +139,7 @@ class LeadTracker:
 
 
 def distance_text(d: float) -> str:
-  return f"{int(round(d))} m" if d < 30 else f"{int(round(d / 5) * 5)} m"
+  return f"{int(round(d))} m"
 
 
 def describe(distance: float, v_rel: float, v_ego: float) -> tuple[str, rl.Color, str, rl.Color]:
