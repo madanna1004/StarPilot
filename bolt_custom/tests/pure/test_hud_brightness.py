@@ -59,13 +59,15 @@ class TestComma3Brightness(unittest.TestCase):
 
   def test_the_comma_screen_has_the_same_floor_on_the_comma_3_only(self):
     source = (ROOT / "openpilot/selfdrive/ui/ui_state.py").read_text(encoding="utf-8")
-    names = ("MICI_NIGHT_MODE", "COMMA3", "BACKLIGHT_OFFROAD", "BACKLIGHT_MIN")
+    names = ("MICI_NIGHT_MODE", "COMMA3", "BACKLIGHT_OFFROAD", "BACKLIGHT_MIN", "BACKLIGHT_MIN_COMMA3")
     lines = [line for line in source.splitlines() if line.split(" = ")[0] in names]
-    self.assertEqual(len(lines), 4)
+    self.assertEqual(len(lines), 5)
+    self.assertEqual(source.count("floor = BACKLIGHT_MIN_COMMA3 if COMMA3 else BACKLIGHT_MIN"), 1)
     for device, parked, floor in (("tici", 80, 80), ("tizi", 50, 30), ("mici", 65, 30)):
       scope = {"HARDWARE": SimpleNamespace(get_device_type=lambda device=device: device)}
       exec("\n".join(lines), scope)
-      self.assertEqual((scope["BACKLIGHT_OFFROAD"], scope["BACKLIGHT_MIN"]), (parked, floor), device)
+      low = scope["BACKLIGHT_MIN_COMMA3" if scope["COMMA3"] else "BACKLIGHT_MIN"]
+      self.assertEqual((scope["BACKLIGHT_OFFROAD"], low), (parked, floor), device)
 
   def test_the_hud_uses_them(self):
     source = MAIN.read_text(encoding="utf-8")

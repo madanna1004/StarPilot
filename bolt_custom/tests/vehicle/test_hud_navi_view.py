@@ -8,6 +8,14 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
 
+try:
+  import aiohttp
+except ImportError:  # CI has no aiohttp here; the receiver only needs these names at import time
+  aiohttp = sys.modules["aiohttp"] = types.ModuleType("aiohttp")
+  aiohttp.WSMsgType, aiohttp.web = NS(TEXT=1), NS()
+if not hasattr(aiohttp.web, "AppKey"):  # also when another test's smaller stand-in came first
+  aiohttp.web.AppKey = lambda name, kind=None: name
+
 from openpilot.selfdrive.carrot import carrot_navi
 from openpilot.selfdrive.carrot.starpilot_compat import install_camera_compat, install_params_compat
 
