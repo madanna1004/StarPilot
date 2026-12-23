@@ -1097,6 +1097,7 @@ AMBIENT_CLOCK_Y = 62.5
 AMBIENT_CLOCK_SIZE = 50.0
 
 AMBIENT_BSM_W = 210.0
+SPLIT_BSM_W = 120.0  # the same share of the narrower driving view beside the map
 
 AMBIENT_BSM_DARK_COLOR = (204, 88, 0)
 
@@ -1884,15 +1885,20 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin, Pa
         """Screen mode 0 with phone navigation (TMAP over Wi-Fi) shows the navi panel + 3D split, parked or driving.
 
         Local change (user, 2026-12-19): the ambient dashboard stays for mode 0 without navigation.
+        Local change (user, 2026-12-23): once a drive has had navigation, a lost phone link keeps the driving view
+        until the drive ends, and the panel says it is reconnecting.
         """
         if getattr(self, "screen_mode", CLUSTER_SCREEN_MODE_DEFAULT) != CLUSTER_SCREEN_MODE_DEFAULT:
             return False
         dashboard = getattr(state, "navi_dashboard", None)
-        return bool(
+        wanted = bool(
             getattr(state, "external_nav_active", False)
             or (dashboard is not None and dashboard.connected)
             or self._navi_live_panel_visible(getattr(state, "navi_live", None))
         )
+        onroad = bool(getattr(state, "onroad", False))
+        self._navi_this_drive = onroad and (wanted or getattr(self, "_navi_this_drive", False))
+        return wanted or self._navi_this_drive
 
     def render(self, state: ClusterUiState, signal_lights: tuple[bool, bool] | None = None) -> None:
         """Draw one frame into the currently active raylib render target."""
@@ -4709,6 +4715,12 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin, Pa
                 self._draw_status_footer(state)
                 return
 
+            # Local (user, 2026-12-23): the blind spot was drawn only on the plain dashboard.
+            if screen_mode == CLUSTER_SCREEN_MODE_FULLSCREEN_3D:
+                self._draw_ambient_bsm_edges(state)
+            else:
+                self._draw_ambient_bsm_edges(state, self._driving_hud_offset_design_x(screen_mode),
+                                             CAMERA_BACKGROUND_W, SPLIT_BSM_W)
             self._draw_driving_hud_content(
                 state,
                 screen_mode,
@@ -5062,6 +5074,7 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin, Pa
             getattr(state, "external_nav_active", False)
             or dashboard_connected
             or self._navi_live_panel_visible(getattr(state, "navi_live", None))
+            or getattr(self, "_navi_this_drive", False)  # local (2026-12-23): see _navi_split_wanted
         )
         return (
             CLUSTER_SCREEN_MODE_DEFAULT
@@ -6170,14 +6183,9 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin, Pa
 
         dashboard = state.navi_dashboard
         if dashboard is not None and not dashboard.connected:
-            self._draw_system_stats_panel(
-                state,
-                panel_x=x,
-                panel_y=y,
-                panel_w=w,
-                panel_h=h,
-                status_text="NAVI DISCONNECTED",
-            )
+            # Local (2026-12-23): one line in the user's language instead of the CPU and memory table.
+            self._rounded_rect(x, y, w, h, 8.0, NAVI_MAP_BACKGROUND, theme.faint, 2.0)
+            self._draw_text(self._text("navi_reconnecting"), x + w * 0.5, y + h * 0.5, 28.0, AMBER, anchor="center")
             return
         if dashboard is not None and dashboard.map_stream_stalled:
             self._rounded_rect(x, y, w, h, 8.0, NAVI_MAP_BACKGROUND, theme.faint, 2.0)
@@ -6346,6 +6354,9 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin, Pa
                 )
             return
 
+        if not self._navi_live_panel_visible(navi) and (navi is None or navi.vehicle is None):
+            # Local (2026-12-23): connected, but the app has sent nothing to draw; the panel used to be just empty.
+            self._draw_text(self._text("navi_no_data"), x + w * 0.5, y + h * 0.5, 28.0, theme.muted, anchor="center")
         if navi is None:
             return
 
@@ -9348,7 +9359,8 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin, Pa
         finally:
             rl.rl_pop_matrix()
 
-    def _draw_ambient_bsm_edges(self, state: ClusterUiState) -> None:
+    def _draw_ambient_bsm_edges(self, state: ClusterUiState, view_x: float = 0.0, view_w: float = DESIGN_WIDTH,
+                                edge_w: float = AMBIENT_BSM_W) -> None:
         left_active, right_active = ambient_bsm_edges(state.left_blindspot, state.right_blindspot)
         if self._current_theme().is_dark:
             color = AMBIENT_BSM_DARK_COLOR
@@ -9369,11 +9381,11 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin, Pa
         )
         if self._ambient_bsm_left_opacity > 0.0:
             self._draw_ambient_bsm_edge(
-                "left", self._ambient_bsm_left_opacity, color, edge_alpha, core_alpha
+                "left", self._ambient_bsm_left_opacity, color, edge_alpha, core_alpha, view_x, view_w, edge_w
             )
         if self._ambient_bsm_right_opacity > 0.0:
             self._draw_ambient_bsm_edge(
-                "right", self._ambient_bsm_right_opacity, color, edge_alpha, core_alpha
+                "right", self._ambient_bsm_right_opacity, color, edge_alpha, core_alpha, view_x, view_w, edge_w
             )
 
     def _draw_ambient_bsm_edge(
@@ -9383,9 +9395,12 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin, Pa
         color: tuple[int, int, int],
         edge_alpha: float,
         core_alpha: float,
+        view_x: float = 0.0,
+        view_w: float = DESIGN_WIDTH,
+        edge_w: float = AMBIENT_BSM_W,
     ) -> None:
-        steps = max(1, int(round(AMBIENT_BSM_W / 3.0)))
-        step_w = AMBIENT_BSM_W / float(steps)
+        steps = max(1, int(round(edge_w / 3.0)))
+        step_w = edge_w / float(steps)
         for index in range(steps):
             t0 = index / float(steps)
             t1 = (index + 1) / float(steps)
@@ -9397,7 +9412,7 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin, Pa
             alpha *= opacity
             if alpha <= 0.0:
                 continue
-            x = index * step_w if side == "left" else DESIGN_WIDTH - (index + 1) * step_w
+            x = view_x + (index * step_w if side == "left" else view_w - (index + 1) * step_w)
             rl.draw_rectangle(
                 int(round(x)),
                 0,
