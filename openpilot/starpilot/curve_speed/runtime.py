@@ -20,6 +20,12 @@ ACTIVE_ON_DELTA = 0.5
 ACTIVE_OFF_DELTA = 0.25
 IN_CURVE_ACCEL = 1.3
 NUDGE = 0.15
+# Local Bolt patch (2026-12-23): upstream drops the limit while the indicator is on until the car is already in the
+# bend, because a lane change draws a curve too. On a motorway exit the indicator is on all the way, so the car went
+# at the ramp at full speed and the driver had to brake. A bend that asks for a clearly lower speed for a short time
+# is now taken seriously with the indicator on; in two days of driving no lane change or turn asked for as much.
+RAMP_DELTA = 1.0  # m/s below the present speed
+RAMP_CONFIRM_SECONDS = 0.3
 
 
 @dataclass(frozen=True)
@@ -103,6 +109,8 @@ class Runtime:
     self.cruise_lag = False
     self.clear_ns = 0
     self.pending_ego = 0.0
+    self.ramp_seconds = 0.0
+    self.ramp = False
     self.glow = False
     self.glow_release_since_ns = 0
     self.event_session = ''
@@ -141,6 +149,8 @@ class Runtime:
     self.cruise_lag = False
     self.clear_ns = 0
     self.pending_ego = 0.0
+    self.ramp_seconds = 0.0
+    self.ramp = False
     self.glow = False
     self.glow_release_since_ns = 0
     self.event_session = ''
@@ -218,6 +228,18 @@ class Runtime:
     # only after excluding actions owned by SLC.
     return event.kind == 'curveAccelPress' and event.button == 'accel'
 
+  def _ramp_confirmed(self, frame: Frame, candidate: float, in_curve: bool, dt: float) -> bool:
+    """With the indicator on: a real bend ahead, held until it is behind the car or the indicator goes off."""
+    if not frame.blinker or (candidate >= frame.cruise_mps - ACTIVE_OFF_DELTA and not in_curve):
+      self.ramp_seconds, self.ramp = 0.0, False
+      return False
+    if candidate <= frame.ego_mps - RAMP_DELTA:
+      self.ramp_seconds = min(self.ramp_seconds + dt, RAMP_CONFIRM_SECONDS)
+    else:
+      self.ramp_seconds = max(self.ramp_seconds - dt, 0.0)
+    self.ramp = self.ramp or self.ramp_seconds >= RAMP_CONFIRM_SECONDS - 1e-6
+    return self.ramp
+
   def _finish_watch(self, frame: Frame, measured_accel: float) -> None:
     if not self.watch_until_ns:
       return
@@ -266,6 +288,7 @@ class Runtime:
         self.pending_target = self.filter.target
       else:
         self.filter.reset()
+        self.ramp_seconds, self.ramp = 0.0, False
         self.nudged = False
         self.override = False
         self.was_controlling = False
@@ -281,6 +304,7 @@ class Runtime:
         frame.ego_mps > 100.0 or not finite_number(frame.measured_curvature) or
         abs(frame.measured_curvature) > 0.1):
       self.filter.reset()
+      self.ramp_seconds, self.ramp = 0.0, False
       self.clear_ns = 0
       self.cruise_lag = False
       self.watch_until_ns = 0
@@ -294,6 +318,7 @@ class Runtime:
       envelope = evaluate(frame.profile, self.curve, frame.cruise_mps)
     except (ValueError, OverflowError):
       self.filter.reset()
+      self.ramp_seconds, self.ramp = 0.0, False
       self.clear_ns = 0
       self.cruise_lag = False
       self.watch_until_ns = 0
@@ -320,10 +345,11 @@ class Runtime:
       self.override = True
     if self.override and not in_curve and candidate >= frame.cruise_mps - ACTIVE_OFF_DELTA:
       self.override = False
+    ramp = self._ramp_confirmed(frame, candidate, in_curve, dt)
     allowed = (self.enabled and self.document_valid and frame.system_longitudinal and frame.enabled and
                frame.long_active and not frame.force_decel and frame.ego_mps > CRUISING_SPEED and
                not frame.gas_pressed and not frame.brake_pressed and not self.override and
-               (not self.no_lead or frame.following_lead is False) and not (frame.blinker and not in_curve))
+               (not self.no_lead or frame.following_lead is False) and not (frame.blinker and not in_curve and not ramp))
     if not allowed:
       self.filter.reset()
       if not self.enabled or not self.document_valid or not frame.system_longitudinal:
