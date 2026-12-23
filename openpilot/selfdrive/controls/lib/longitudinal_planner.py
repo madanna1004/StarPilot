@@ -34,6 +34,7 @@ from openpilot.selfdrive.carrot_camera import CameraSlowdown, CarrotCamera
 from openpilot.selfdrive.lead_guard import LeadGuard
 from openpilot.selfdrive.launch_confirm import HOLD_ACCEL, LaunchConfirm
 from openpilot.selfdrive.navi_signal import NaviSignal
+from openpilot.selfdrive.stop_gap import StopGap
 from openpilot.starpilot.longitudinal import bolt_diag  # BOLT_DIAG: logging only
 from openpilot.starpilot.navigation.intent import NAVIGATION_BRAKE_MAGNITUDE, cruise_ceiling as navigation_ceiling
 from openpilot.starpilot.navigation.slowdown import DEFAULT_SLOWDOWN_PERCENT
@@ -238,6 +239,8 @@ class LongitudinalPlanner:
     self.navi_signal = NaviSignal()  # local 2026-12-18
     self.navi_green = None
     self.lead_guard_log_frame = 0
+    self.stop_gap = StopGap(CP.carFingerprint, dt)  # local 2026-12-23
+    self.stop_gap_log_frame = 0
     self.last_curve_ceiling_status = "absent"
     self.last_curve_ceiling_applied = False
     self.profile_smoother = ProfileSmoother()
@@ -890,6 +893,26 @@ class LongitudinalPlanner:
     if self.launch_hold:
       self.output_a_target = min(float(self.output_a_target), HOLD_ACCEL)
       self.output_should_stop = True
+    # Local 2026-12-23: the last metres behind a standing car, see stop_gap.py. It only eases braking.
+    try:
+      plan = float(self.output_a_target)
+      eased = self.stop_gap.step(
+        active=bool(sm['carControl'].longActive and not self.output_should_stop and not reset_state and not self.fcw and
+                    not sm['controlsState'].forceDecel and not sm['carState'].gasPressed and not sm['carState'].brakePressed and
+                    not self.force_stop_plan.forcing and self.force_stop_plan.approach_distance_m == 0. and
+                    self.mpc.solution_status == 0),
+        v_ego=float(v_ego), plan=plan, leads=(sm['radarState'].leadOne, sm['radarState'].leadTwo),
+        model_end=float(sm['modelV2'].position.x[-1]) if len(sm['modelV2'].position.x) else math.nan,
+        limit=min([c[0] for c in candidates if c[1] == LongitudinalPlanSource.cruise] + ([guard_accel] if guard_accel < 0.0 else [])))
+      if eased > plan:
+        self.output_a_target = eased
+        self.stop_gap_log_frame += 1
+        if self.stop_gap_log_frame % 10 == 1:
+          cloudlog.event('stop_gap', d=round(self.stop_gap.distance, 1), v=round(v_ego * 3.6, 1), plan=round(plan, 2), eased=round(eased, 2))
+      else:
+        self.stop_gap_log_frame = 0
+    except Exception:
+      self.stop_gap.reset()
 
     self.extra_boost_mps2 = 0.
     if (converge and traffic_mode is False and not boost_blocked and not self.output_should_stop and self.output_a_target > 0.):

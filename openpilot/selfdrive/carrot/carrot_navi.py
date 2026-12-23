@@ -849,7 +849,7 @@ class CarrotNaviReceiver:
         "last_control_events": copy.deepcopy(self._control_events[-20:]),
       }
 
-  def dashboard_snapshot(self) -> dict[str, Any]:
+  def dashboard_snapshot(self, drain_media: bool = False) -> dict[str, Any]:
     """Return immutable record references for the in-process cluster UI.
 
     ItemRecord and payload bytes are immutable, so this shallow snapshot avoids
@@ -869,6 +869,8 @@ class CarrotNaviReceiver:
         "media_generation": self._media_generation,
         "records": dict(self._records),
         "binary_configs": dict(self._binary_configs),
+        # Local (2026-12-23): taken with the state above, so no record is credited to the wrong session.
+        "media_updates": self.drain_media_updates() if drain_media else [],
       }
 
   def _validate_stream_locked(self, session_id: str, kind: str, name: str,

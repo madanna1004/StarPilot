@@ -49,6 +49,13 @@ MAX_SOCKETS = 64
 REFRESH_S = 1.0      # rewrite the state file this often so the card stays up while values don't change
 RELAY_CHECK_S = 10.0  # how often to check that the HUD relay (if any) is in the live session
 ITEM_TIMEOUT_S = 10.0  # ...but only while an item arrived this recently
+# 2026-12-23: on a drive the app reconnected, sent two values and then nothing for 37 minutes while its control
+# connection stayed open, so neither the card nor the HUD had any navigation. A link that is up but silent is asked
+# to start over, as the HUD relay already does; the wait doubles each time it does not help (a parked, idle app is
+# silent too) and starts again from the first value once data has flowed for STALL_HEALTHY_S.
+STALL_FIRST_S = 20.0
+STALL_MAX_S = 300.0
+STALL_HEALTHY_S = 30.0
 UNMAPPED = ("notification", "straight")  # unknown turn codes still show their text, with a straight arrow
 
 
@@ -209,6 +216,11 @@ class CarrotNaviServer:
     self.items = {}
     self.last_item = 0.0
     self.sockets = 0
+    self.streams = 0  # open item, image and map sockets of the app
+    self.stream_messages = 0  # received in the live session
+    self.session_at = 0.0  # when the live session was offered or applied
+    self.last_stream = 0.0  # when any item, image or map message last arrived
+    self.stall_wait = STALL_FIRST_S
     self.unknown_codes = set()
     self.logged = set()
     self.control_opens = 0
@@ -224,6 +236,35 @@ class CarrotNaviServer:
 
   def _activate(self, session: str) -> None:
     self.session_id, self.enabled, self.items = session, self.offered[session], {}
+    self.session_at, self.stream_messages = time.monotonic(), 0
+
+  def _heard(self) -> None:
+    """A message arrived on one of the app's item, image or map sockets."""
+    self.last_stream = time.monotonic()
+    self.stream_messages += 1
+    if self.last_stream - self.session_at >= STALL_HEALTHY_S:
+      self.stall_wait = STALL_FIRST_S
+
+  def _stalled(self, now: float) -> bool:
+    ws = self._app_control
+    return (ws is not None and not ws.closed and self.session_id is not None and
+            now - max(self.last_stream, self.session_at) >= self.stall_wait)
+
+  def _restart_link(self, now: float) -> None:
+    """Close the app's control socket with "renegotiate": the app opens a new one and a new set of item sockets."""
+    ws, quiet = self._app_control, now - max(self.last_stream, self.session_at)
+    self.log("warning", f"carrot_navi: connected but no data for {quiet:.0f} s ({self.streams} item sockets, " +
+             f"{self.stream_messages} messages this session); asking the app to start over")
+    self.session_at = now  # the next wait counts from here, whether or not the app comes back
+    self.stall_wait = min(self.stall_wait * 2, STALL_MAX_S)
+    asyncio.create_task(self._close_quietly(ws))  # not awaited: a dead peer takes seconds to close
+
+  @staticmethod
+  async def _close_quietly(ws) -> None:
+    try:
+      await ws.close(code=1012, message=b"renegotiate")
+    except Exception:
+      pass
 
   def _write(self) -> None:
     state = compose(self.items)
@@ -376,6 +417,8 @@ class CarrotNaviServer:
       await asyncio.sleep(REFRESH_S)
       if self.items and time.monotonic() - self.last_item <= ITEM_TIMEOUT_S:
         self._write()
+      if self._stalled(time.monotonic()):
+        self._restart_link(time.monotonic())
       if self.relay is not None and time.monotonic() >= next_relay_check:
         next_relay_check = time.monotonic() + RELAY_CHECK_S
         await self._relay_check()
@@ -502,12 +545,16 @@ class CarrotNaviServer:
       return await self._reject(request, kind, name)
     ws = await self._open(request, 8 * 1024 * 1024)
     relay = self.relay.open_stream(kind, session, name) if self.relay is not None else None
+    self.streams += 1
     try:
       async for msg in ws:
+        if session == self.session_id:
+          self._heard()
         if relay is not None and msg.type == WSMsgType.BINARY:
           relay.offer(msg.data)  # the HUD's map video and images; never awaited here
     finally:
       self.sockets -= 1
+      self.streams -= 1
       if relay is not None:
         asyncio.create_task(relay.close())
     return ws
@@ -537,10 +584,13 @@ class CarrotNaviServer:
       return await self._reject(request, "json", name)
     ws = await self._open(request, MAX_JSON_BYTES)
     relay = self.relay.open_stream("json", session, name) if self.relay is not None else None
+    self.streams += 1
     try:
       async for msg in ws:
         if msg.type != WSMsgType.TEXT:
           continue
+        if session == self.session_id:
+          self._heard()
         if relay is not None:
           relay.offer(msg.data)  # copy for the HUD's receiver; never awaited here
         try:
@@ -564,6 +614,7 @@ class CarrotNaviServer:
           self._write()
     finally:
       self.sockets -= 1
+      self.streams -= 1
       if relay is not None:
         asyncio.create_task(relay.close())
     return ws

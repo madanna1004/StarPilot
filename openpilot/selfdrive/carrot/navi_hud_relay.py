@@ -30,6 +30,29 @@ RENEGOTIATE_EVERY_S = 30.0  # at most this often, ask the app for a new manifest
 HUD_UP_BEFORE_RENEGOTIATE_S = 5.0  # ...once the HUD's receiver has answered /health this long
 
 
+# Binary packets start with CNV2, version, message type, format, flags (carrot_navi.BINARY_HEADER, 40 bytes).
+HEADER_BYTES, VIDEO_FRAME, KEYFRAME = 40, 3, 1
+
+
+def has_idr(payload: bytes) -> bool:
+  """An H.264 access unit (Annex B) with an IDR slice: it decodes without any earlier frame."""
+  at = payload.find(b"\x00\x00\x01")
+  while 0 <= at < len(payload) - 3:
+    if payload[at + 3] & 0x1F == 5:
+      return True
+    at = payload.find(b"\x00\x00\x01", at + 3)
+  return False
+
+
+def video_frame(data: Any) -> bool:
+  return isinstance(data, bytes) and len(data) >= HEADER_BYTES and data[5] == VIDEO_FRAME
+
+
+def key_frame(data: bytes) -> bool:
+  """Only asked after a drop, so the scan costs nothing in normal running."""
+  return bool(data[7] & KEYFRAME) or has_idr(data[HEADER_BYTES:])
+
+
 def cluster_hud_enabled() -> bool:
   try:
     from openpilot.common.params import Params
@@ -51,16 +74,25 @@ class RelayStream:
     self.relay, self.kind, self.path = relay, kind, f"/api/navi/ws/v2/{kind}/{session}/{name}"
     self.queue: asyncio.Queue = asyncio.Queue(maxsize=STREAM_QUEUE.get(kind, 16))
     self.dropped = 0
+    self._broken = False  # a video frame was dropped: the ones after it cannot be decoded until a key frame
     self.dead = False
     self._task = asyncio.create_task(self._pump())
 
   def offer(self, data: str | bytes) -> None:
     if self.dead:
       return
+    frame = video_frame(data)
+    if frame and self._broken and not key_frame(data):
+      self.dropped += 1
+      return
     try:
       self.queue.put_nowait(data)
     except asyncio.QueueFull:
       self.dropped += 1
+      self._broken = self._broken or self.kind == "render"
+    else:
+      if frame:
+        self._broken = False
 
   async def _read(self, ws) -> None:
     """Read the receiver's side: aiohttp answers its heartbeat pings only while something reads the socket."""
@@ -110,6 +142,8 @@ class RelayStream:
 
   async def close(self) -> None:
     self.dead = True
+    if self.dropped:
+      self.relay.log("info", f"carrot_navi: HUD relay dropped {self.dropped} {self.kind} messages of this stream")
     try:
       self.queue.put_nowait(None)
     except asyncio.QueueFull:
@@ -174,7 +208,8 @@ class HudNaviRelay:
       manifest = None
     if not _valid_manifest(manifest):
       if isinstance(manifest, dict):
-        self._declined = True
+        # "busy" passes by itself (the HUD still held the last connection); a refused catalog does not
+        self._declined = manifest.get("code") != "receiver_busy"
         self._note(f"HUD receiver declined: {str(manifest.get('message') or manifest.get('code'))[:120]}")
       try:
         await ws.close()
