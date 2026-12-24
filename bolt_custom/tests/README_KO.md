@@ -14,6 +14,7 @@
 | `pure/test_display_only.py` | 폰의 경로·회전·차로·구간 정보는 화면 표시에만 쓴다 |
 | `pure/test_navi_app_data.py` | 폰 앱이 보낸 카메라·차로·안내를 바르게 읽고 잘못된 값은 버린다 |
 | `pure/test_navi_link.py` | 연결은 살아 있는데 값이 없는 폰을 다시 연결하게 하고(점점 뜸하게), 지도 프레임을 놓치면 다음 키프레임까지 기다린다 |
+| `pure/test_comma_screen.py` | HUD 창을 열고 닫아도 comma 화면의 밝기와 전원이 그대로다. 폰의 직접 무선 연결은 연결할 때마다 거절하고, 끊긴 연결은 매번 기록한다 |
 | `pure/test_hud_brightness.py` | HUD와 comma 화면의 자동 밝기가 comma 3 카메라에 맞게 낮에는 100 %, 밤에도 80 % 아래로 내려가지 않는다. comma 4 값은 그대로다 |
 | `vehicle/test_planner.py` | 출발·회전 가속 제한, 실제 플래너의 카메라 감속 |
 | `vehicle/test_lead_sim.py` | 회생제동만 있는 이 차가 앞차 뒤에 정차한다 (평지·내리막) |
@@ -26,4 +27,5 @@
 | `vehicle/test_sign_reader_off.py` | 카메라 표지판 인식(속도·정지 표지판)은 이 차에서 켜지 않고, 빨간불 정지는 그것 없이 그대로 작동한다 (다른 차는 그대로) |
 | `vehicle/test_panda_cancel.py` | 안전 펌웨어가 올바른 취소 버튼만 통과시킨다 |
 | `vehicle/test_korean.py` | 한글 메뉴 번역 |
+| `vehicle/test_hud_sleep.py` | 주차 중 HUD는 comma 화면과 함께 꺼지고 켜진다(주행 중에는 항상 켜짐). 다시 켜져도 지도가 나온다. 사각지대 신호가 오면 도로 경계와 상관없이 차를 최소 2초 표시한다 |
 | `vehicle/test_hud_navi_view.py` | HUD가 지도 프레임을 빠짐없이 순서대로 풀고, 주행 중 폰 연결이 끊겨도 주행 화면을 유지하며, 지도 옆에서도 사각지대를 표시한다. 앞차 거리는 1 m 단위다 |

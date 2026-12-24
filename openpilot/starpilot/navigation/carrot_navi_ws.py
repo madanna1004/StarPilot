@@ -204,9 +204,11 @@ def compose(items: dict) -> dict:
 
 
 class CarrotNaviServer:
-  def __init__(self, port=PORT, state_file=STATE_FILE, discovery=True, log=None, relay=None):
+  def __init__(self, port=PORT, state_file=STATE_FILE, discovery=True, log=None, relay=None, refuse_direct=None):
     self.port, self.state_file, self.discovery = port, state_file, discovery
     self.relay = relay  # navi_hud_relay.HudNaviRelay, or None
+    self.refuse_direct = refuse_direct  # wifi_direct.refuse, or None
+    self.direct_refused = None  # what it said last
     self._app_control = None
     self.log = log or (lambda level, msg: None)
     self.session_id = None
@@ -411,6 +413,15 @@ class CarrotNaviServer:
     except Exception:
       pass
 
+  async def _refuse_direct(self) -> None:
+    """No direct Wi-Fi link with the phone. In a thread: the call waits for the Wi-Fi service."""
+    if self.refuse_direct is None:
+      return
+    refused = await asyncio.to_thread(self.refuse_direct)
+    if refused != self.direct_refused:
+      self.direct_refused = refused
+      self.log("info" if refused else "warning", f"carrot_navi: direct Wi-Fi link {'refused' if refused else 'could not be refused'}")
+
   async def _refresh(self) -> None:
     next_relay_check = time.monotonic() + RELAY_CHECK_S
     while True:
@@ -462,7 +473,9 @@ class CarrotNaviServer:
 
   async def control(self, request):
     ws = await self._open(request, MAX_CONTROL_BYTES)
+    opened = time.monotonic()
     self._app_control = ws
+    asyncio.create_task(self._refuse_direct())  # the phone offers the direct link about a second after connecting
     self.app_version = _text(request.match_info.get("app_version", ""))
     self.control_opens += 1
     if self.control_opens <= 3 or self.control_opens % 100 == 0:
@@ -517,7 +530,9 @@ class CarrotNaviServer:
         self._app_control = None
         if self.relay is not None:
           asyncio.create_task(self.relay.close_control())
-      self._log_once(f"close:{ws.close_code}", "info", f"carrot_navi: control closed, code {ws.close_code}")
+      now = time.monotonic()
+      quiet = f"{now - self.last_stream:.0f} s after the last data" if self.last_stream else "without any data"
+      self.log("info", f"carrot_navi: control closed, code {ws.close_code}, after {now - opened:.0f} s, {quiet}")
     return ws
 
   async def _reject(self, request, kind: str, name: str):
@@ -631,7 +646,7 @@ class CarrotNaviServer:
     self._runner = web.AppRunner(app, access_log=None)
     await self._runner.setup()
     await web.TCPSite(self._runner, "0.0.0.0", self.port, reuse_address=True).start()
-    self._tasks = [asyncio.create_task(self._refresh())]
+    self._tasks = [asyncio.create_task(self._refresh()), asyncio.create_task(self._refuse_direct())]
     if self.discovery:
       self._tasks.append(asyncio.create_task(self._announce()))
 
@@ -663,7 +678,8 @@ async def _main() -> None:
     relay = HudNaviRelay(log=log)
   except Exception as e:
     cloudlog.warning(f"carrot_navi: no HUD relay: {e}")
-  server = CarrotNaviServer(log=log, relay=relay)
+  from openpilot.starpilot.navigation import wifi_direct
+  server = CarrotNaviServer(log=log, relay=relay, refuse_direct=wifi_direct.refuse)
   stop = asyncio.Event()
   loop = asyncio.get_running_loop()
   for sig in (signal.SIGTERM, signal.SIGINT):
