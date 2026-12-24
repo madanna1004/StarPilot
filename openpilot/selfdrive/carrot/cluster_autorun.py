@@ -10,6 +10,7 @@ import time
 import traceback
 from pathlib import Path
 
+from openpilot.common import comma_screen
 from openpilot.common.params import Params
 from openpilot.selfdrive.carrot.starpilot_compat import params_is_onroad
 from openpilot.selfdrive.carrot.starpilot_compat import TICI
@@ -173,12 +174,15 @@ def _hud_output_allowed(params: Params) -> bool:
     if _read_display_off(params):
         return False
     onroad = _read_is_onroad(params)
-    return _read_hud_debug_mode(params) >= 1 or onroad or _screens_allowed(params, onroad)
+    parked_on = _read_hud_debug_mode(params) >= 1 and comma_screen.lit()  # parked: on and off with the comma's screen
+    return parked_on or onroad or _screens_allowed(params, onroad)
 
 
 def _hud_output_off_reason(params: Params) -> str:
     if _read_display_off(params):
         return f"{DISPLAY_MODE_PARAM}=0"
+    if _read_hud_debug_mode(params) >= 1:
+        return f"the comma's screen is off and {IS_ONROAD_PARAM}=0"
     return f"{HUD_DEBUG_PARAM}=0 and {IS_ONROAD_PARAM}=0"
 
 

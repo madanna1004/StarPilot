@@ -67,6 +67,11 @@ def init_egl() -> bool:
 
   # Don't re-initialize if already done
   if _egl.initialized:
+    # A window that was closed and opened again has another display: with the first one every import fails
+    # (EGL_NOT_INITIALIZED). The external HUD does that after each sleep and each USB drop.
+    display = _egl.get_current_display()
+    if display != _egl.NO_DISPLAY:
+      _egl.display = display
     return True
 
   try:

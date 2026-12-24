@@ -117,6 +117,7 @@ RADAR_FRONT_MAX_LONGITUDINAL_M = 180.0
 CORNER_RADAR_REAR_MIN_LONGITUDINAL_M = -180.0
 BSM_FLAG_ONLY_LONGITUDINAL_M = -3.0
 BSM_FLAG_ONLY_LATERAL_M = 3.4
+BSM_MIN_SHOW_S = 2.0  # the Bolt's signal can be as short as 0.6 s: too short to notice (2026-12-24)
 CCNC_CORNER_RADAR_ADDRESS = 0x162
 ADRV_CORNER_RADAR_ADDRESS = 0x1EA
 CORNER_OBJECT_TRACK_ID_OFFSET = 200
@@ -1637,6 +1638,7 @@ class RouteLogParser:
         self.radar_detection_t = -999.0
         self.current_speed_kph = 0.0
         self.v_ego_cluster_seen = False
+        self.bsm_left, self.bsm_right = ShortSignalHold(), ShortSignalHold()
 
     def parse_file(self, file_path: Path, log_schema: Any) -> list[RouteReplayFrame]:
         frames: list[RouteReplayFrame] = []
@@ -1734,8 +1736,8 @@ class RouteLogParser:
         lane_values = self._lane_values()
         left_signal = bool(safe_get(car_state, "leftBlinker", False))
         right_signal = bool(safe_get(car_state, "rightBlinker", False))
-        left_blindspot = bool(safe_get(car_state, "leftBlindspot", False))
-        right_blindspot = bool(safe_get(car_state, "rightBlindspot", False))
+        left_blindspot = self.bsm_left.update(bool(safe_get(car_state, "leftBlindspot", False)), event_t)
+        right_blindspot = self.bsm_right.update(bool(safe_get(car_state, "rightBlindspot", False)), event_t)
         observed_ego_lane_offset = 0.0
         if lane_values["center"] is not None:
             observed_ego_lane_offset = clamp(-lane_values["center"] / lane_values["width"], -1.25, 1.25)
@@ -1757,6 +1759,8 @@ class RouteLogParser:
             lane_values,
             lane_change,
             lane_change_phase,
+            left_blindspot,
+            right_blindspot,
         )
         if self.recompute_cutins and event_t - self.cutin_detection_t < 0.15:
             detected_vehicles = tuple((*detected_vehicles, *self.cutin_detections))
@@ -3161,20 +3165,24 @@ class RouteLogParser:
         lane_values: dict[str, Any],
         lane_change: str | None,
         lane_change_phase: str,
+        left_blindspot: bool,
+        right_blindspot: bool,
     ) -> tuple[DetectedVehicle, ...]:
         detections: list[DetectedVehicle] = []
         if event_t - self.model_detection_t < 0.8:
             detections.extend(self.model_detections)
 
-        car_state_detections = () if self.front_radar_only else car_state_corner_detections(car_state)
+        car_state_detections = () if self.front_radar_only else car_state_corner_detections(
+            car_state, left_blindspot, right_blindspot)
         car_state_corner_labels = {vehicle.label for vehicle in car_state_detections}
-        left_blindspot = bool(safe_get(car_state, "leftBlindspot", False))
-        right_blindspot = bool(safe_get(car_state, "rightBlindspot", False))
         for vehicle in car_state_detections:
-            if vehicle_is_blocked_by_near_road_edge(vehicle, lane_values):
+            # The car's own side sensor sees a vehicle there, wherever the model puts the road edge (2026-12-24, 11:44).
+            sensed = vehicle.label in ("LR", "RR") and vehicle.longitudinal_m == BSM_FLAG_ONLY_LONGITUDINAL_M
+            if not sensed and vehicle_is_blocked_by_near_road_edge(vehicle, lane_values):
                 continue
             if (
-                not vehicle_is_confirmed_corner_radar(vehicle)
+                not sensed
+                and not vehicle_is_confirmed_corner_radar(vehicle)
                 and not vehicle_is_inside_road_edges(vehicle, lane_values)
             ):
                 continue
@@ -4729,9 +4737,25 @@ def car_lamps_and_blindspots(car_state: Any) -> dict[str, Any]:
     return out
 
 
-def car_state_corner_detections(car_state: Any) -> tuple[DetectedVehicle, ...]:
-    left_blindspot = bool(safe_get(car_state, "leftBlindspot", False))
-    right_blindspot = bool(safe_get(car_state, "rightBlindspot", False))
+class ShortSignalHold:
+    """A signal that stays on, for the display, at least BSM_MIN_SHOW_S from when it came."""
+
+    def __init__(self) -> None:
+        self.on = False
+        self.since = None
+
+    def update(self, on: bool, t: float) -> bool:
+        if on and not self.on:
+            self.since = t
+        self.on = on
+        return on or (self.since is not None and 0.0 <= t - self.since < BSM_MIN_SHOW_S)
+
+
+def car_state_corner_detections(
+    car_state: Any,
+    left_blindspot: bool,
+    right_blindspot: bool,
+) -> tuple[DetectedVehicle, ...]:
     pairs = (
         ("LF", "leftLongDist", "leftLatDist", -1.0, 1.0),
         ("RF", "rightLongDist", "rightLatDist", 1.0, 1.0),

@@ -98,6 +98,7 @@ from cluster_usb_display import TuringUsbDisplay, find_supported_usb_product, pr
 from cluster_usb_pipeline import AsyncJpegUsbPipeline
 from cluster_wifi_display import create_display
 from cluster_wifi_protocol import load_config as load_wifi_config
+from openpilot.common import comma_screen
 from openpilot.common.display_scheduling import CLUSTER_HUD_CORE, DisplayScheduler
 from openpilot.selfdrive.carrot.starpilot_compat import params_is_onroad
 from openpilot.selfdrive.navdy.ambient_direct import CameraBrightness
@@ -673,6 +674,8 @@ class ClusterHudOutputGateParamReader:
     def off_reason(self) -> str:
         if self.display_off():
             return f"{CLUSTER_DISPLAY_MODE_PARAM}=0"
+        if self.read_mode() >= 1:
+            return "the comma's screen is off and IsOnroad=0"
         return f"{CLUSTER_HUD_DEBUG_PARAM}=0 and IsOnroad=0"
 
     def screens_allowed(self, onroad: bool) -> bool:
@@ -708,7 +711,8 @@ class ClusterHudOutputGateParamReader:
             if self.display_off():
                 return False
             onroad = params_is_onroad(self._params)
-            return self.read_mode() >= 1 or onroad or self.screens_allowed(onroad)
+            parked_on = self.read_mode() >= 1 and comma_screen.lit()  # parked: on and off with the comma's screen
+            return parked_on or onroad or self.screens_allowed(onroad)
         except Exception:
             return False
 
