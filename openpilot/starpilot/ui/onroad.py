@@ -177,6 +177,7 @@ class OnroadView:
 
   preview_pip_layer: PipLayer | None
   jetlink_status: JetlinkRenderLayer
+  plain_camera: Callable[[], bool] = staticmethod(lambda: False)  # the camera as recorded: no dark fade over it
 
   def __init__(self, fonts: BitmapFonts, asset_directory: Path, *, camera_layer: CameraLayer | None = None,
                extra_overlays: OverlayLayer | None = None, pip_layer: PipLayer | None = None,
@@ -493,7 +494,8 @@ class OnroadView:
         self.camera_layer(road, state)
       elif self.background_layer is not None:
         self.background_layer(road, state)
-      draw_top_scrim(road)
+      if not (state.camera_available and self.plain_camera()):
+        draw_top_scrim(road)
       if state.horizon_layout:
         feather_height = road.height * .46
         horizon.draw_art('bottom-feather.png', rl.Rectangle(road.x, road.y + road.height - feather_height, road.width, feather_height))

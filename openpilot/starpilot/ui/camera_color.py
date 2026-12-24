@@ -6,11 +6,15 @@ import numpy as np
 
 from openpilot.starpilot.ui.runtime_snapshot import display_message
 
+# RetainCameraSaturation: the road camera as recorded. Above every strength, so nothing below changes it (2026-12-24).
+PLAIN_CAMERA = 2.0
+
 ROAD_COLOR_SHADER = """
 highp vec3 road_color(highp vec3 rgb, highp float strength) {
   const highp vec3 weights = vec3(0.299, 0.587, 0.114);
   // YUV conversion can produce channels outside the display range.
   rgb = clamp(rgb, 0.0, 1.0);
+  if (strength > 1.5) return rgb;  // PLAIN_CAMERA
   // Preserve the muted disengaged look; active states keep the video's original midtones.
   if (strength <= 0.2) {
     rgb = pow(rgb, vec3(1.0 / 1.28));
@@ -34,6 +38,8 @@ highp vec3 road_color(highp vec3 rgb, highp float strength) {
 def camera_color_curve(strength: float | None, *, cabin_engaged: bool | None = None) -> tuple[np.ndarray, float]:
   # rl.cpu.nv12 samples a channel ramp covering -512 through 767 before clamping.
   rgb = np.clip((np.arange(1280) - 512) / 255, 0.0, 1.0)
+  if strength == PLAIN_CAMERA and cabin_engaged is None:
+    return np.rint(rgb * 255).astype(np.uint8), 1.0
   saturation = 1.0 if strength is None else strength
   if cabin_engaged is not None:
     if cabin_engaged:
@@ -56,7 +62,7 @@ def road_color_strength(ui, *, retain_saturation: bool = False) -> float:
   if not ui.started:
     return 0.2
   if retain_saturation:
-    return 1.0
+    return PLAIN_CAMERA
   now = ui.display_time_ns()
   control = display_message(ui.sm, 'carControl', now, after_frame=ui.started_frame)
   if control is None:
