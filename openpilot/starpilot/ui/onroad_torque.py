@@ -111,14 +111,10 @@ class TorqueBarWidget:
     if fixed:
       self._fit_filter.x = target
     scale = self._fit_filter.update(target)
-    rl.rl_push_matrix()
-    try:
-      rl.rl_translatef(LARGE_FIT_CENTER_X + dx, bottom + dy + LARGE_FIT_DOWN, 0)
-      rl.rl_scalef(scale, scale, 1)
-      rl.rl_translatef(-center, -bottom, 0)
-      self._painter.render(rect, torque, alpha, screen_width, cap_radius)
-    finally:
-      rl.rl_pop_matrix()
+    # The painter places the corners itself: a GL matrix needs a window, and the software renderer never sees it.
+    x = LARGE_FIT_CENTER_X + dx - scale * (center + dx)
+    y = bottom + dy + LARGE_FIT_DOWN - scale * (bottom + dy)
+    self._painter.render(rect, torque, alpha, screen_width, cap_radius, (dx, dy), transform=(scale, x, y))
 
   def close(self) -> None:
     self._painter.close()

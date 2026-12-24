@@ -149,6 +149,8 @@ class BitmapFonts:
   text wrapper. Text containing emoji is outside this component's contract.
   """
 
+  _language_grown_at = -1e9  # local: when new text last made the language atlas grow
+
   def __init__(self, profile: Profile, directory: Path, *, headless_context: bool = False,
                shared_fonts: Mapping[str, rl.Font] | None = None):
     if not (rl.is_window_ready() or headless_context):
@@ -168,7 +170,6 @@ class BitmapFonts:
     self._horizontal_ink: dict[tuple, tuple[float, float]] = {}
     self._glyph_ink: dict[str, dict[int, tuple[int, int] | None]] = {}
     self._codepoints: dict[str, frozenset[int]] = {}
-    self._language_built_at = -1e9
     default_texture_id = rl.get_font_default().texture.id
     try:
       for filename in dict.fromkeys(font_filename(self.profile, role) for role in FontRole):
@@ -213,7 +214,7 @@ class BitmapFonts:
     fonts = self._language_fonts
     # Rebuild when text has characters outside the atlas, else Raylib draws them as "?".
     # Local: new road names grow the atlas, but at most every LANGUAGE_FONT_REBUILD_S (a CJK rebuild stalls a frame).
-    rebuild_due = time.monotonic() - self._language_built_at >= LANGUAGE_FONT_REBUILD_S
+    rebuild_due = time.monotonic() - self._language_grown_at >= LANGUAGE_FONT_REBUILD_S
     if language not in fonts or (not self._language_chars.issuperset(text) and rebuild_due):
       filename = language_font_file(language)
       directory = Path(__file__).parents[2] / "selfdrive/assets/fonts"
@@ -222,7 +223,8 @@ class BitmapFonts:
       if len(chars) > LANGUAGE_FONT_MAX_CHARS:  # local: keep the atlas bounded on long drives
         chars = set(map(chr, range(32, 127))) | set(text)
         chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
-      self._language_built_at = time.monotonic()
+      if language in fonts:  # a language's first atlas does not count: text it lacks may grow it at once
+        self._language_grown_at = time.monotonic()
       points = sorted(map(ord, chars))
       glyphs = np.array(points, dtype=np.int32)
       font = rl.load_font_ex(str(directory / filename), 64, glyphs, len(points))
@@ -404,7 +406,7 @@ class BitmapFonts:
     self._borrowed_fonts.clear()
     self._language_fonts.clear()
     self._language_name_fonts.clear()
-    self._language_built_at = -1e9
+    self._language_grown_at = -1e9
     self._vertical_ink.clear()
     self._horizontal_ink.clear()
     self._glyph_ink.clear()
