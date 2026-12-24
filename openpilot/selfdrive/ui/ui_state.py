@@ -9,6 +9,7 @@ from dataclasses import replace
 from openpilot.cereal import messaging, log
 from openpilot.cereal.services import SERVICE_LIST
 from opendbc.car.structs import car
+from openpilot.common import comma_screen
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
 from openpilot.starpilot.aol.runtime import current_axis
@@ -643,6 +644,7 @@ class Device:
     if self._brightness_thread is None or not self._brightness_thread.is_alive():
       self._brightness_thread = threading.Thread(target=self._brightness_worker, daemon=True)
       self._brightness_thread.start()
+      self._note_screen()
 
   def _brightness_worker(self):
     drop_realtime()
@@ -768,9 +770,14 @@ class Device:
       self._display_wake_pending = False
       HARDWARE.set_display_power(True)
 
+  def _note_screen(self) -> None:
+    if not PC:
+      comma_screen.note(self._awake)  # the external HUD goes dark with this screen while parked
+
   def _set_awake(self, on: bool, *, after_frame: bool = False):
     if on != self._awake:
       self._awake = on
+      self._note_screen()
       self._display_wake_pending = on and after_frame
       cloudlog.debug(f"setting display power {int(on)}")
       if not self._display_wake_pending:

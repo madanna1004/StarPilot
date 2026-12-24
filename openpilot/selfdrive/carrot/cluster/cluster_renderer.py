@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import pyray as rl
 
+from openpilot.common import comma_screen
 from openpilot.common.transformations.camera import DEVICE_CAMERAS, view_frame_from_device_frame
 from openpilot.common.transformations.orientation import rot_from_euler
 from openpilot.selfdrive.carrot.deceleration_source import navigation_status_presentation
@@ -1566,7 +1567,8 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin, Pa
         if flags:
             rl.set_config_flags(flags)
         profile_stage = self._profile_start()
-        rl.init_window(self.width, self.height, self.title)
+        with comma_screen.keep_panel():  # opening a window lights the comma's own screen
+            rl.init_window(self.width, self.height, self.title)
         # Own the context before font/model setup can fail or be interrupted.
         self._window_open = rl.is_window_ready()
         if not self._window_open:
@@ -1603,7 +1605,8 @@ class ClusterUiRenderer(ScreensDrawMixin, Layout3DrawMixin, Layout2DrawMixin, Pa
         finally:
             if self._window_open:
                 try:
-                    rl.close_window()
+                    with comma_screen.keep_panel():
+                        rl.close_window()
                 finally:
                     self._window_open = False
 
