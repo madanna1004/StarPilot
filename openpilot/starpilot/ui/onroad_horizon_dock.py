@@ -9,6 +9,14 @@ from openpilot.starpilot.ui.raylib import rl
 
 _CUES = ('lead', 'gibbous', 'curve', 'stop', 'boost', 'slowdown', 'chill', 'turn')
 
+# Local (2026-12-24, the user's choice): open only for a reason. StarPilot also opens it for 5 s whenever the border
+# colour, the set speed or the distance setting changes, which kept it open for 94-99 % of the time on this car.
+REASONS = ('lead', 'stop', 'curve', 'slowdown', 'boost', 'speed', 'turn')
+OPEN_AFTER_S = .5        # a reason must last this long: "car ahead" often shows for only 0.1-0.4 s
+GAP_S = .3               # a shorter dropout does not start that time again
+CLOSE_AFTER_S = 2.       # stays open, with the last reason, through short dropouts
+STOP_CLOSE_AFTER_S = .5  # the red light does not stay once it is over
+
 
 def smooth(t):
   t = min(1., max(0., t))
@@ -22,6 +30,7 @@ class HorizonDock(MiciSidebarWidgets):
     self.atlas = self.capsule = None
     self.enabled = False
     self.extension = 0.
+    self.reason = self.reason_since = self.reason_seen = None
 
   def prepare(self):
     # Warm both textures before engagement. The live sweep only changes the destination rectangles.
@@ -31,7 +40,27 @@ class HorizonDock(MiciSidebarWidgets):
       self.atlas = rl.load_texture(str(assets / 'dock.png'))
       rl.set_texture_filter(self.atlas, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
 
-  def update(self, state, edge, now):
+  def _track_reason(self, state, now):
+    motion = self.motion
+    if motion.drive != state.drive_frame:
+      self.motion = motion = RailMotion()
+      motion.drive = state.drive_frame
+      self.reason = self.reason_since = self.reason_seen = None
+    if self.frame_cue in REASONS:
+      if self.reason_since is None:
+        self.reason_since = now
+      self.reason, self.reason_seen = self.frame_cue, now
+      show = motion.open or now - self.reason_since >= OPEN_AFTER_S
+    else:
+      show = motion.open and now - self.reason_seen < (STOP_CLOSE_AFTER_S if self.reason == 'stop' else CLOSE_AFTER_S)
+      if not show and self.reason_since is not None and (motion.open or now - self.reason_seen > GAP_S):
+        self.reason_since = None
+      self.frame_cue = self.reason or self.frame_cue  # what it opened for, also while it closes
+    if show != motion.open:
+      motion.open, motion.started = show, now
+      motion.from_rail, motion.from_pair = motion.rail, motion.pair
+
+  def update(self, state, _edge, now):
     self.enabled = False
     self.extension = 0.
     if (not state.horizon_layout or state.right_hand_drive or state.viewport_width < 1860 or
@@ -40,9 +69,8 @@ class HorizonDock(MiciSidebarWidgets):
       return
     self.enabled = True
     self.frame_cue = self._cue_name(state)
+    self._track_reason(state, now)
     motion = self.motion
-    mode = (edge.r, edge.g, edge.b) if state.alert.size == AlertSize.NONE else motion.mode
-    motion.track(state, mode, self.frame_cue, now)
     elapsed = now - motion.started
     if state.customization.get('reduceMotion'):
       motion.rail = 0. if motion.open else 64.

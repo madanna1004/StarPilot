@@ -26,22 +26,26 @@ def step(d, *args):
 
 def test_open_hold_and_reverse(road):
   d = dock()
-  assert step(d, road, rl.GREEN, 0) == 0
-  assert step(d, road, rl.GREEN, .34) > 1 and 1 < d.extension < 1.05
-  assert step(d, road, rl.GREEN, .48) == 1 and d.extension == 1
-  assert step(d, road, rl.GREEN, 5.125) < 1
-  width = d.extension
-  lead = replace(road, e2e_slowdown='Lead vehicle')
-  step(d, lead, rl.ORANGE, 5.125)
-  assert d.extension == width and d.frame_cue == 'lead'
+  lead, slow = replace(road, e2e_slowdown='Lead vehicle'), replace(road, e2e_slowdown='Slowing')
+  assert step(d, road, rl.GREEN, 0) == step(d, road, rl.GREEN, 1) == 0
+  assert step(d, lead, rl.ORANGE, 1.1) == step(d, lead, rl.ORANGE, 1.5) == 0
+  assert step(d, lead, rl.ORANGE, 1.6) == 0
+  assert step(d, lead, rl.ORANGE, 1.94) > 1 and 1 < d.extension < 1.05
+  assert step(d, lead, rl.ORANGE, 2.08) == 1 and d.extension == 1
   assert step(d, lead, rl.ORANGE, 20) == 1
-  assert step(d, road, rl.GREEN, 21) == step(d, road, rl.GREEN, 25.99) == 1
-  assert step(d, road, rl.GREEN, 26.25) == 0 and d.extension == 0
+  assert step(d, road, rl.GREEN, 21.99) == 1 and d.frame_cue == 'lead'
+  assert step(d, road, rl.GREEN, 22) == 1
+  assert 0 < step(d, road, rl.GREEN, 22.125) < 1 and d.frame_cue == 'lead'
+  assert step(d, road, rl.GREEN, 22.25) == 0
+  step(d, slow, rl.ORANGE, 23)
+  step(d, slow, rl.ORANGE, 23.5)
+  assert step(d, slow, rl.ORANGE, 23.98) == 1 and d.frame_cue == 'slowdown'
 
 
 @pytest.mark.parametrize('field', ['following_distance', 'driver_monitor'])
 def test_leave_custom_widgets_in_place(road, field):
   d = dock()
+  road = replace(road, e2e_slowdown='Lead vehicle')
   road.customization['layouts']['large'][field]['x'] += 1
   step(d, road, rl.GREEN, 0)
   assert step(d, road, rl.GREEN, 1) == d.extension == 0
@@ -50,24 +54,26 @@ def test_leave_custom_widgets_in_place(road, field):
 def test_priority_and_reduced_motion(road):
   d = dock()
   road.customization['reduceMotion'] = True
-  assert step(d, road, rl.GREEN, 0) == d.extension == 1
+  plain, road = road, replace(road, e2e_slowdown='Lead vehicle')
+  step(d, road, rl.GREEN, 0)
+  assert step(d, road, rl.GREEN, .5) == d.extension == 1
   for state in (replace(road, quick_select_open=True), replace(road, horizon_layout=False),
                 replace(road, alert=OnroadAlert(AlertSize.FULL, 'Take control', '', True))):
     assert step(d, state, rl.GREEN, 1) == d.extension == 0
-  assert step(d, road, rl.GREEN, 5) == d.extension == 0
+  assert step(d, plain, rl.GREEN, 5) == d.extension == 0
 
 
-@pytest.mark.parametrize('factory', [True, False])
-def test_original_target_during_animation(road, factory):
+def test_original_target_during_animation(road):
   events = []
   d = dock()
   inputs = OnroadInput(events.append)
-  state = replace(road, stock_cruise_configured=factory)
+  state = replace(road, e2e_slowdown='Lead vehicle')
   step(d, state, rl.GREEN, 0)
+  step(d, state, rl.GREEN, .5)
   inputs.press(148, 920, state)
-  step(d, state, rl.GREEN, .22)
+  assert 0 < step(d, state, rl.GREEN, .72) < 1
   inputs.release(148, 920, state)
-  assert len(events) == int(not factory)
+  assert len(events) == 1
   inputs.press(148, 765, state)
   inputs.release(148, 765, state)
-  assert len(events) == int(not factory)
+  assert len(events) == 1
