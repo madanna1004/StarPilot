@@ -20,6 +20,7 @@
 | `vehicle/test_lead_sim.py` | 회생제동만 있는 이 차가 앞차 뒤에 정차한다 (평지·내리막) |
 | `vehicle/test_stop_gap.py` | 서 있는 앞차 뒤에 약 5 m로 다가가 선다. 제동을 줄이기만 하고 가속하지 않으며, 앞차가 확실하지 않거나 사이에 사람이 있으면 다가가지 않는다 |
 | `vehicle/test_ramp_slowdown.py` | 방향지시등을 켠 램프에서도 커브 전에 감속하고, 차로 변경에서는 감속하지 않는다 |
+| `vehicle/test_plain_camera.py` | "카메라 색 유지"를 켜면 주행 화면의 카메라 영상이 원본 그대로 나온다(색 보정과 위쪽의 어두운 막 없음). 끄면 예전과 같다 |
 | `vehicle/test_bolt_car.py` | 페달, 크루즈 취소 버튼, 기어, 저속 조향 |
 | `vehicle/test_cem_creep_hold.py` | 빨간불에 선 뒤 가속 페달 없이 조금 굴러도 정지 유지를 풀지 않는다 (진짜 녹색불·가속 페달은 그대로) |
 | `vehicle/test_highway_stop_margin.py` | 고속도로(시속 90 km/h 이상)의 평소 모델 경로를 빨간불로 보지 않는다 (진짜 신호와 시내 속도는 그대로) |

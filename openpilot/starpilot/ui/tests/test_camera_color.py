@@ -7,7 +7,7 @@ import pytest
 
 from openpilot.selfdrive.ui.onroad import cameraview as large
 from openpilot.selfdrive.ui.mici.onroad import cameraview as compact
-from openpilot.starpilot.ui.camera_color import camera_color_curve, road_color_strength
+from openpilot.starpilot.ui.camera_color import PLAIN_CAMERA, camera_color_curve, road_color_strength
 from openpilot.starpilot.ui.tests.test_runtime_snapshot import NOW, ui_fake
 
 
@@ -29,7 +29,7 @@ def camera_ui(lateral=False, longitudinal=False, enabled=False):
 def test_off_lateral_only_longitudinal_and_enabled_modes(lateral, longitudinal, enabled, expected):
   # Enabled covers stock longitudinal control and temporary overrides, too.
   assert road_color_strength(camera_ui(lateral, longitudinal, enabled)) == expected
-  assert road_color_strength(camera_ui(lateral, longitudinal, enabled), retain_saturation=True) == 1.0
+  assert road_color_strength(camera_ui(lateral, longitudinal, enabled), retain_saturation=True) == PLAIN_CAMERA
 
 
 @pytest.mark.parametrize('failure', ['offroad', 'stale', 'future', 'invalid', 'dead', 'previous_drive', 'unseen'])
@@ -95,7 +95,7 @@ def test_both_native_renderers_send_float_blend_and_current_stream_flags(module,
   monkeypatch.setattr(module.rl, 'set_shader_value', lambda _shader, location, value, kind: calls.update({location: (value[0], kind)}))
   camera._update_texture_color_filtering()
   road = stream in large.ROAD_STREAMS
-  strength = 1.0 if road and retain_saturation else expected
+  strength = PLAIN_CAMERA if road and retain_saturation else expected
   assert calls[10] == (pytest.approx(strength), module.rl.ShaderUniformDataType.SHADER_UNIFORM_FLOAT)
   if road:
     curve, saturation = camera._frame_color()

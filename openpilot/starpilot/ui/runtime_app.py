@@ -198,6 +198,7 @@ class StarShellSession(TeslaSpeedActions, ModelSettingsRuntime):
                             camera_layer=camera_layer,
                             pip_layer=self._render_pip)
       self.view.onroad.driver_monitor_layer = self._render_driver_monitor
+      self.view.onroad.plain_camera = lambda: native_device.retain_camera_saturation
       self._driver_monitor_layer = None
       if profile == Profile.COMPACT:
         self.view.onroad.stock_confidence_layer = lambda rect, state: render_stock_confidence(camera_owner, rect, state)
