@@ -369,7 +369,8 @@ static void gm_rx_hook(const CANPacket_t *msg) {
           (msg->data[5] == (uint8_t)(0x10U | (non_acc_checksum >> 8))) &&
           (msg->data[6] == (uint8_t)non_acc_checksum);
         // 2018-21 no-ACC Bolt wheel buttons: the checksum runs one counter step behind.
-        const uint16_t shifted_checksum = 0xF0U + (((counter + 3U) % 4U) * 0x3F0U);
+        const uint8_t shifted_counter = (counter + 3U) % 4U;
+        const uint16_t shifted_checksum = 0xF0U + (shifted_counter * 0x3F0U);
         const bool neutral_shifted = gm_bolt_present_cc_cancel && !gm_pedal_acc &&
           (msg->data[0] == 0U) && (msg->data[1] == 0U) && (msg->data[2] == 0U) &&
           (msg->data[3] == 0U) && (msg->data[4] == counter) &&
@@ -890,7 +891,8 @@ static bool gm_vehicle_tx_hook(const CANPacket_t *msg) {
   if ((gm_bolt_pedal_removed || gm_bolt_present_cc_cancel) && !gm_pedal_acc && (msg->addr == 0x1E1U)) {
     const uint32_t now = microsecond_timer_get();
     const uint8_t counter = (gm_volt_removed_counter + 1U) % 4U;
-    const uint16_t checksum = gm_bolt_button_shifted ? (uint16_t)(0xF0U + (((counter + 3U) % 4U) * 0x3F0U) - (5U << 4U)) :
+    const uint8_t shifted_counter = (counter + 3U) % 4U;
+    const uint16_t checksum = gm_bolt_button_shifted ? (uint16_t)(0xF0U + (shifted_counter * 0x3F0U) - (5U << 4U)) :
                                                        (uint16_t)(0xFFU + (counter * 0x4EFU) - (5U << 4U));
     tx &= !safety_rx_checks_invalid && gm_pedal_sensor_current() && gm_bolt_removed_gear_seen &&
           (!gm_bolt_cancel_forward_gear_required || gm_pedal_forward_gear_ready) &&
