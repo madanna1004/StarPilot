@@ -5,9 +5,13 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace as NS
+from unittest.mock import MagicMock, patch
 
 from openpilot.starpilot.ui import onroad_carrot_hud as hud
+from openpilot.starpilot.ui import onroad_carrot_navi as navi
 from openpilot.starpilot.ui import onroad_horizon_dock as dock
+from openpilot.starpilot.ui import onroad_lead_distance as lead
+from openpilot.starpilot.ui import onroad_speed_camera as cam
 from openpilot.starpilot.ui.onroad_customization import default_document, placement, validate_document, widget_size
 from openpilot.starpilot.ui.onroad_state import AlertSize, OnroadAlert, OnroadState, SpeedLimitObservation
 from openpilot.starpilot.ui.presentation import Profile
@@ -15,7 +19,8 @@ from openpilot.starpilot.ui.raylib import rl
 
 LAYOUT_FILE = Path(__file__).resolve().parents[2] / "layout" / "onroad_layout.json"
 FRAME = 1 / 20
-BAR = (63.0, 610.0, 170.0, 395.0)  # x, y, w, h fully open: 835 - 2 * 155 up to 1005, see render_dock
+BAR = (63.0, 525.0, 170.0, 480.0)  # x, y, w, h fully open; test_drawn_size measures it
+CENTRE_LANES = (682.0, 692.0, 728.0, 154.0)
 CLOCK_BOX = (79.0, 53.0, 416.0, 214.0)
 LEAD = {"e2e_slowdown": "Lead vehicle"}
 STOP = {"e2e_slowdown": "Stopping"}
@@ -114,11 +119,28 @@ class TestPlace(unittest.TestCase):
       doc["layouts"]["large"][key].update(value)
     return validate_document(doc)
 
+  def test_drawn_size(self):
+    bar = dock.HorizonDock(NS(profile=Profile.LARGE))
+    bar.enabled, bar.extension, bar.frame_cue, bar.capsule, bar.atlas = True, 1., "lead", object(), object()
+    canvas = MagicMock(Rectangle=rl.Rectangle, Color=rl.Color, Vector2=rl.Vector2)
+    with patch.object(dock, "rl", canvas), patch.object(bar, "_confidence_ball") as ball, patch.object(bar.personality, "render"):
+      bar.render_dock(Drive().road)
+    boxes = [call.args[2] for call in canvas.draw_texture_pro.call_args_list] + [ball.call_args.args[0]]
+    left, top = min(box.x for box in boxes), min(box.y for box in boxes)
+    right, bottom = max(box.x + box.width for box in boxes), max(box.y + box.height for box in boxes)
+    self.assertEqual((left, top, right - left, bottom - top), BAR)
+
   def test_the_users_layout_has_room_for_it(self):
     doc = validate_document(json.loads(LAYOUT_FILE.read_text(encoding="utf-8")))
+    state = NS(customization=doc, viewport_width=2160., right_hand_drive=False)
     icon = placement(doc, "large", "driver_monitor")
-    self.assertFalse(overlap(BAR, (icon["x"], icon["y"], *widget_size(doc, Profile.LARGE, "driver_monitor"))))
-    self.assertFalse(overlap(BAR, CLOCK_BOX))
+    cx, cy = cam.sign_center(state, 330.)
+    radius = cam.CLOCK_SIGN_RADIUS
+    for name, box in (("clock", CLOCK_BOX), ("driver icon", (icon["x"], icon["y"], *widget_size(doc, Profile.LARGE, "driver_monitor"))),
+                      ("camera sign", (cx - radius, cy - radius, 2 * radius + cam.TEXT_GAP + 330., 2 * radius)),
+                      ("navigation card", navi.card_rect(state)), ("lanes", CENTRE_LANES), ("car ahead", lead.CARD)):
+      with self.subTest(other=name):
+        self.assertFalse(overlap(BAR, box))
     drive = Drive()
     drive.road = replace(drive.road, customization=doc)
     self.assertEqual(drive.run(5, **LEAD), 1)
