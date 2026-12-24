@@ -285,3 +285,9 @@ msgstr "사용자 지정 주행 프로필이 꺼져 있으면 저장된 값은 �
 
 msgid "Saved values are inactive while Custom Driving Profiles is Off. Weights the planner's penalty for entering a lead vehicle's buffer. Higher values discourage smaller gaps; not a safety limit."
 msgstr "사용자 지정 주행 프로필이 꺼져 있으면 저장된 값은 적용되지 않습니다. 선행 차량 여유 거리 진입에 대한 플래너 페널티의 가중치입니다. 값이 높을수록 좁은 간격을 피하도록 하며 안전 한도는 아닙니다."
+
+msgid "Green Light"
+msgstr "신호가 바뀌었습니다"
+
+msgid "Lead Vehicle Departing"
+msgstr "앞차가 출발했습니다"
