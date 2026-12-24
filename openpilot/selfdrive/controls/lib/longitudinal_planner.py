@@ -896,13 +896,15 @@ class LongitudinalPlanner:
     # Local 2026-12-23: the last metres behind a standing car, see stop_gap.py. It only eases braking.
     try:
       plan = float(self.output_a_target)
+      model = sm['modelV2']
+      path_x = model.position.x if model._has('position') else ()  # reading an unset path would add one to the message
       eased = self.stop_gap.step(
         active=bool(sm['carControl'].longActive and not self.output_should_stop and not reset_state and not self.fcw and
                     not sm['controlsState'].forceDecel and not sm['carState'].gasPressed and not sm['carState'].brakePressed and
                     not self.force_stop_plan.forcing and self.force_stop_plan.approach_distance_m == 0. and
                     self.mpc.solution_status == 0),
         v_ego=float(v_ego), plan=plan, leads=(sm['radarState'].leadOne, sm['radarState'].leadTwo),
-        model_end=float(sm['modelV2'].position.x[-1]) if len(sm['modelV2'].position.x) else math.nan,
+        model_end=float(path_x[-1]) if len(path_x) else math.nan,
         limit=min([c[0] for c in candidates if c[1] == LongitudinalPlanSource.cruise] + ([guard_accel] if guard_accel < 0.0 else [])))
       if eased > plan:
         self.output_a_target = eased

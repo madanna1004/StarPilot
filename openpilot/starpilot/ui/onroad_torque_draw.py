@@ -157,9 +157,10 @@ class TorqueBarPainter:
       left, right = cx - extent, cx + extent
       native_rl.rl_set_texture(0)
       native_rl.rl_begin(rl.RL_QUADS)
+      zoom, shift_x, shift_y = transform
       for x, y in ((left, top), (left, bottom), (right, bottom), (right, top)):
         native_rl.rl_tex_coord2f(x, y)
-        native_rl.rl_vertex2f(x, y)
+        native_rl.rl_vertex2f(x * zoom + shift_x, y * zoom + shift_y)
       native_rl.rl_end()
     finally:
       native_rl.end_shader_mode()
