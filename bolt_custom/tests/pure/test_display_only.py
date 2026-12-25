@@ -2,6 +2,7 @@
 import ast
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[3]
 CONTROL_FOLDERS = ("openpilot/selfdrive/controls", "openpilot/selfdrive/car", "openpilot/starpilot/longitudinal", "openpilot/starpilot/lateral",
@@ -10,7 +11,8 @@ PLANNER = ROOT / "openpilot/selfdrive/controls/lib/longitudinal_planner.py"
 
 
 def custom_files():
-  return [path for path in (ROOT / "openpilot").rglob("*.py") if "carrot" in path.name or path.name in ("lead_guard.py", "navi_rx_log.py")]
+  return [path for path in (ROOT / "openpilot").rglob("*.py") if "carrot" in path.name or
+          path.name in ("lead_guard.py", "navi_rx_log.py", "bev_link.py")]
 
 
 class TestDisplayOnly(unittest.TestCase):
@@ -20,7 +22,7 @@ class TestDisplayOnly(unittest.TestCase):
       self.assertTrue(files, folder)
       for path in files:
         text = path.read_text(encoding="utf-8")
-        for name in ("carrot_navi.json", "carrot_bridge", "carrot_navi_ws"):
+        for name in ("carrot_navi.json", "carrot_bridge", "carrot_navi_ws", "bev_link"):
           self.assertNotIn(name, text, path)
         if "carrot_camera import" in text:
           self.assertEqual(path, PLANNER)
@@ -66,6 +68,32 @@ class TestDisplayOnly(unittest.TestCase):
     self.assertFalse(receiver(False, FakeParams(0), None))
     self.assertTrue(receiver(False, FakeParams(1), None))
     self.assertFalse(receiver(False, FakeParams(None), None))
+
+  def test_bev_link_only_reads_and_driving_does_not_need_it(self):
+    source = (ROOT / "openpilot/starpilot/navigation/bev_link.py").read_text(encoding="utf-8")
+    for word in ("pub_sock", "PubMaster", "PubSocket", "Params", "sendcan", "subprocess", "config_realtime_process", "SCHED_FIFO"):
+      self.assertNotIn(word, source)
+    config = (ROOT / "openpilot/system/manager/process_config.py").read_text(encoding="utf-8")
+    # no restart_on_exit: every start takes places in the message queues that are never given back
+    self.assertIn('PythonProcess("bev_link", "openpilot.starpilot.navigation.bev_link", bev_link, enabled=COMMA_HARDWARE),', config)
+    rule = next(node for node in ast.parse(config).body if isinstance(node, ast.FunctionDef) and node.name == "bev_link")
+    for arg in rule.args.args:
+      arg.annotation = None
+    rule.returns = None
+    asked = []
+
+    def exists(path):
+      asked.append(path)
+      return switched_off
+    namespace: dict = {"os": SimpleNamespace(path=SimpleNamespace(exists=exists))}
+    exec(compile(ast.Module(body=[rule], type_ignores=[]), "process_config", "exec"), namespace)
+    for switched_off, started, runs in ((False, True, True), (False, False, False), (True, True, False), (True, False, False)):
+      self.assertEqual(namespace["bev_link"](started, None, None), runs)
+    self.assertEqual(set(asked), {"/data/starpilot_bev_link/disabled"})
+    health: dict = {}
+    exec((ROOT / "openpilot/system/manager/process_health.py").read_text(encoding="utf-8"), health)
+    dead = [SimpleNamespace(name=name, shouldBeRunning=True, running=False) for name in ("bev_link", "controlsd")]
+    self.assertEqual(health["driving_process_failures"](dead), {"controlsd"})
 
   def test_custom_files_compile(self):
     files = custom_files()

@@ -3,7 +3,8 @@
 # Projection and local phone access are optional even when requested.
 # Their lifecycles remain visible in managerState and their own status.
 # A dead Jetlink owner sends the drive back to the small model.
-ANCILLARY_PROCESSES = frozenset({'starportd', 'galaxy_hotspot', 'jetlinkd', 'netwatchd'})
+# bev_link only sends a picture to a phone app.
+ANCILLARY_PROCESSES = frozenset({'starportd', 'galaxy_hotspot', 'jetlinkd', 'netwatchd', 'bev_link'})
 
 
 def driving_process_failures(processes) -> set[str]:
