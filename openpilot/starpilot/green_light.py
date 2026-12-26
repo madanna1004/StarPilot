@@ -22,18 +22,18 @@ from dataclasses import dataclass
 
 NOTE_PATH = "/dev/shm/starpilot_green_light.json"  # in memory, so gone after a reboot
 INTERVAL_S = 0.25
-WATCH_SPEED = 5.0       # m/s: the light may change while the car rolls the last metres
+WATCH_SPEED = 5.0       # m/s: the light may change while the car rolls the last meters
 NOTE_MAX_AGE_NS = 3_000_000_000
 CAR_AHEAD_M = 15.0      # with a car this close ahead, "the car ahead has left" is the notice
 MAX_PICTURE_AGE_NS = 500_000_000
 
 # the part of the picture where signals hang, as a share of its height and width
 TOP, BOTTOM, LEFT, RIGHT = 0.05, 0.455, 0.12, 0.88
-# colours measured on lit lamps: red V 164-228, green V 16-40; the dark lamps and the sky are V 97-131
+# colors measured on lit lamps: red V 164-228, green V 16-40; the dark lamps and the sky are V 97-131
 RED_V, RED_U = 148, 176
 GREEN_V, GREEN_U = 85, 186
 MIN_AREA, MAX_AREA = 5, 700  # half-size pixels
-MAX_PIXELS = 20000           # more colour than this is not a street with a signal
+MAX_PIXELS = 20000           # more color than this is not a street with a signal
 
 STEADY_S = 1.0          # the red lamp was lit this long
 CONFIRM = 3             # pictures with the green lamp and without the red one
@@ -146,7 +146,7 @@ def spots(mask) -> list[tuple[float, float, int]]:
 
 
 def lamps(u, v) -> tuple[list, list]:
-  """Lit red and green lamps in the colour planes (half size): (x, y, area)."""
+  """Lit red and green lamps in the color planes (half size): (x, y, area)."""
   height, width = v.shape
   top, left = round(height * TOP), round(width * LEFT)
   part = (slice(top, round(height * BOTTOM)), slice(left, round(width * RIGHT)))
@@ -154,7 +154,11 @@ def lamps(u, v) -> tuple[list, list]:
   red, green = v > RED_V, v < GREEN_V
   for mask, most in ((red, RED_U), (green, GREEN_U)):
     mask[mask] = u[mask] < most
-  return tuple([(x + left, y + top, area) for x, y, area in spots(mask)] for mask in (red, green))
+
+  def lit(mask):
+    return [(x + left, y + top, area) for x, y, area in spots(mask)]
+
+  return lit(red), lit(green)
 
 
 # --- the planner's side ---
@@ -229,7 +233,7 @@ class Watcher:
 
 
 class WideCamera:
-  """The newest picture of the wide camera: its two colour planes, read in place."""
+  """The newest picture of the wide camera: its two color planes, read in place."""
 
   def __init__(self):
     self.client = None
@@ -250,8 +254,8 @@ class WideCamera:
     raw = np.frombuffer(buffer.data, dtype=np.uint8)
     if stride < width or raw.size < start + stride * (height // 2):
       return None
-    colours = raw[start:start + stride * (height // 2)].reshape(height // 2, stride)[:, :width]
-    return colours[:, 0::2], colours[:, 1::2]
+    colors = raw[start:start + stride * (height // 2)].reshape(height // 2, stride)[:, :width]
+    return colors[:, 0::2], colors[:, 1::2]
 
 
 def main() -> None:
