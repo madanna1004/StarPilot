@@ -125,14 +125,18 @@ def test_new_event_roundtrip_keeps_route_and_control_evidence():
     assert received.starpilotNavigation.navigation.controlValid
 
 
-def test_native_planner_navigation_cap_and_default_equivalence():
+@pytest.mark.parametrize('speed_control', [False, True])
+def test_native_planner_navigation_cap_and_default_equivalence(speed_control, monkeypatch):
   import numpy as np
   from unittest.mock import patch
   from opendbc.car.hyundai.interface import CarInterface
   from opendbc.car.hyundai.values import CAR
+  from openpilot.selfdrive.controls.lib import longitudinal_planner as module
   from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
   from openpilot.starpilot.longitudinal.tests.test_conditional_handoff import Frame, NOW as FRAME_NOW, DRIVE
 
+  assert module.NAVIGATION_SPEED_CONTROL is False  # local: route guidance is display only on this car
+  monkeypatch.setattr(module, 'NAVIGATION_SPEED_CONTROL', speed_control)
   cp = CarInterface.get_non_essential_params(CAR.HYUNDAI_IONIQ_6)
   cp.openpilotLongitudinalControl = True
   baseline, absent, guided = (LongitudinalPlanner(cp, init_v=20.) for _ in range(3))
@@ -158,7 +162,10 @@ def test_native_planner_navigation_cap_and_default_equivalence():
     guided.update(frame, now_ns=now)
     assert guided.output_a_target <= baseline.output_a_target
     changed |= guided.output_a_target < baseline.output_a_target
-  assert changed
+    if not speed_control:
+      assert guided.output_a_target == baseline.output_a_target
+      np.testing.assert_array_equal(guided.mpc.params, baseline.mpc.params)
+  assert changed == speed_control
 
 
 def test_native_planner_nda_cap_lowers_target_only_when_given():
@@ -298,7 +305,8 @@ def test_tight_turn_approaches_keep_the_original_margin(kind, modifier, mph):
   assert turn_speed(maneuver, 0.) == pytest.approx(((mph * CV.MPH_TO_MS) ** 2 + .9 * 92.) ** .5)
 
 
-def test_native_navigation_approach_has_braking_capacity_without_changing_cruise_or_jerk():
+@pytest.mark.parametrize('speed_control', [False, True])
+def test_native_navigation_approach_has_braking_capacity_without_changing_cruise_or_jerk(speed_control, monkeypatch):
   from unittest.mock import patch
   from opendbc.car.hyundai.interface import CarInterface
   from opendbc.car.hyundai.values import CAR
@@ -306,6 +314,7 @@ def test_native_navigation_approach_has_braking_capacity_without_changing_cruise
   from openpilot.starpilot.longitudinal.tests.test_conditional_handoff import Frame, NOW as FRAME_NOW, DRIVE
   cp = CarInterface.get_non_essential_params(CAR.HYUNDAI_IONIQ_6)
   cp.openpilotLongitudinalControl = True
+  monkeypatch.setattr(module, 'NAVIGATION_SPEED_CONTROL', speed_control)  # local: off on this car
   for response in (None, 'eco', 'standard', 'sport'):
     for guided in (False, True):
       planner = module.LongitudinalPlanner(cp, init_v=20.)
@@ -318,7 +327,7 @@ def test_native_navigation_approach_has_braking_capacity_without_changing_cruise
         with patch.object(module, 'navigation_ceiling', return_value=10. if guided else None), \
              patch.object(module, 'get_cruise_accel', wraps=module.get_cruise_accel) as cruise:
           planner.update(frame, now_ns=now, drive_id=DRIVE, traffic_mode=False, global_braking_response=response)
-        if guided:
+        if guided and speed_control:
           assert cruise.call_args.kwargs['base_brake_floor'] <= -1.
           assert planner.a_cruise >= -max(1., {'sport': 2.4, 'standard': 1.2}.get(response, 0.))
         else:

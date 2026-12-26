@@ -51,7 +51,7 @@ for name, wght, full in (("Regular", 400, True), ("Medium", 500, False), ("Bold"
   if not full:
     opts = subset.Options()
     opts.layout_features = ["*"]
-    opts.name_IDs = ["*"]
+    opts.name_IDs = ["*"]  # ty: ignore[invalid-assignment]  # fontTools takes "*" for all
     opts.notdef_outline = True
     sub = subset.Subsetter(opts)
     sub.populate(unicodes=LATIN)

@@ -1048,11 +1048,15 @@ class OffroadReadings:
   falls asleep goes back to the last drive's values."""
 
   def __init__(self, fingerprint: str | None) -> None:
-    from openpilot.selfdrive.car.outside_air_temp import TraverseOutsideAirTemp
-    from openpilot.selfdrive.car.vehicle_care import MalibuVehicleCare, TraverseVehicleCare
+    self._engine_since_ns: int | None = None
+    self.care = self.oat = None
+    try:
+      from openpilot.selfdrive.car.outside_air_temp import TraverseOutsideAirTemp
+      from openpilot.selfdrive.car.vehicle_care import MalibuVehicleCare, TraverseVehicleCare
+    except ImportError:
+      return  # carrotpilot only: StarPilot has no decoders for these two cars, so there are no readings
     self.care = TraverseVehicleCare() if fingerprint == TRAVERSE else MalibuVehicleCare() if fingerprint == MALIBU else None
     self.oat = TraverseOutsideAirTemp() if fingerprint in (TRAVERSE, MALIBU) else None
-    self._engine_since_ns: int | None = None
 
   @property
   def supported(self) -> bool:

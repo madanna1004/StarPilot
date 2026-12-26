@@ -6,6 +6,7 @@ import pytest
 import numpy as np
 from opendbc.car.honda.interface import CarInterface as Honda
 from opendbc.car.honda.values import CAR as H
+from opendbc.car.interfaces import ACCEL_MAX
 from opendbc.car.toyota.interface import CarInterface as Toyota
 from opendbc.car.toyota.values import CAR as T
 from openpilot.common.params import Params
@@ -106,11 +107,11 @@ def test_native_stock_standstill_and_non_longitudinal_configuration_still_win():
   assert LongControl(cp).takeoff_start is None
 
 
-def test_takeoff_budget_is_off_by_default_tapers_by_5ms_and_respects_selected_caps():
+def test_takeoff_budget_stays_normal_and_respects_selected_caps():
   cp = Honda.get_non_essential_params(H.HONDA_CIVIC)
   args = (False, 30., 0., 1.7, 0., cp, 1., 0., True)
   assert get_cruise_accel(*args, selected_acceleration_max=2.) == 1.7
-  assert get_cruise_accel(*args, selected_acceleration_max=2., faster_takeoffs=True) == 2.
+  assert get_cruise_accel(*args, selected_acceleration_max=2., faster_takeoffs=True) == 1.7  # local: no extra budget (upstream 2.)
   assert get_cruise_accel(*args, selected_acceleration_max=.5, faster_takeoffs=True) == .5
   for speed in (5., 10., 20., 40.):
     args = (False, 50., speed, 4., 0., cp, .05, 0., True)
@@ -133,8 +134,7 @@ def test_actual_native_planner_uses_same_toggle_for_launch_budget():
       planner.update(sm, now_ns=stamp, selected_profiles=SelectedProfileTuning(acceleration_max=2.),
                      faster_lead_takeoff=switch, takeoff_drive_id=DRIVE)
       assert planner.output_a_target <= 2.
-  assert enabled.a_cruise > off.a_cruise
-  assert off.a_cruise <= 1.7 and enabled.a_cruise <= 2.
+  assert enabled.a_cruise == off.a_cruise == pytest.approx(1.7)  # local: the toggle adds no launch budget (upstream up to 2.)
 
 
 def test_galaxy_single_toggle_roundtrip_global_and_both_runtime_readers(tmp_path):
@@ -218,19 +218,20 @@ def test_actual_inputs_qualify_current_serialized_drive_and_plan(factory, tmp_pa
 
 
 @pytest.mark.parametrize('speed', [0., .5, 2., 4., 5.])
-def test_fast_takeoff_ceiling_is_3_point_5(speed):
-  assert get_max_accel(speed, True) == 3.5
-  assert get_max_accel(speed, False) <= 2.
+def test_fast_takeoff_ceiling_is_the_normal_one(speed):
+  assert get_max_accel(speed, True) == get_max_accel(speed, False) <= 1.6  # local: upstream 3.5
 
 @pytest.mark.parametrize('speed', [0., 3., 5.])
 @pytest.mark.parametrize('experimental', [False, True])
 @pytest.mark.parametrize('cap', [None, .5, 1.2, 2.4, 3.5])
-def test_user_cap_survives_without_hidden_two_clip(speed, experimental, cap):
+def test_user_cap_holds_up_to_our_normal_limits(speed, experimental, cap):
+  # local: a cap above the normal limits (2.0, in cruise also 1.7 in all) does not lift them, a lower one still rules
   cp = candidate()[1]
-  expected = 3.5 if cap is None else cap
+  limit = ACCEL_MAX if experimental else 1.7
+  expected = min(limit, cap) if cap is not None else ACCEL_MAX if experimental else get_max_accel(speed)
   actual = get_cruise_accel(experimental, 30., speed, expected, 0., cp, .05, 0., True,
                            selected_acceleration_max=cap, faster_takeoffs=True)
-  assert actual == expected
+  assert actual == pytest.approx(expected)
 
 @pytest.mark.parametrize('enabled', [False, True])
 def test_actual_mpc_uses_toggle_dependent_ceiling(enabled):
@@ -260,7 +261,7 @@ def test_controls_respects_personality_cap(cap):
   assert control.update(True,cs,3.5,False,(-3.5,3.5),context=LongitudinalContext(faster_takeoffs=True,profile_max_accel=cap)) == cap
 
 
-def test_real_planner_reaches_three_point_five_without_losing_model_stop():
+def test_real_planner_stops_at_our_launch_cap_without_losing_model_stop():
   cp=candidate()[1]
   planner=LongitudinalPlanner(cp)
   outputs=[]
@@ -277,11 +278,11 @@ def test_real_planner_reaches_three_point_five_without_losing_model_stop():
     sm['modelV2'].action.desiredAcceleration=-.04 if tick<8 else 4.
     planner.update(sm,faster_lead_takeoff=True,takeoff_drive_id=DRIVE,now_ns=now,drive_id=DRIVE)
     assert planner.mpc.solution_status == 0
-    assert planner.output_a_target <= 3.5
+    assert planner.output_a_target <= 1.3
     if tick<8:
       assert planner.output_should_stop
     outputs.append(float(planner.output_a_target))
-  assert max(outputs)==3.5
+  assert max(outputs)==1.3  # local: launch cap (upstream 3.5)
 
 
 @pytest.mark.parametrize('brand', ['hyundai', 'toyota', 'honda', 'ford', 'gm', 'volkswagen', 'rivian', 'tesla'])

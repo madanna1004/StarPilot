@@ -10,12 +10,20 @@ import pytest
 from openpilot.cereal import messaging
 from openpilot.starpilot.ui.navigation_state import NavigationDisplay, distance_text, navigation_display
 from openpilot.starpilot.ui.onroad_customization import NAV_CARD_SIZE
-from openpilot.starpilot.ui.onroad_navigation import ASSETS, MANIFEST, NavigationCard, arrival_time, icon_name
+from openpilot.starpilot.ui.onroad_navigation import ASSETS, LARGE_CARD_SCALE, MANIFEST, NavigationCard, arrival_time, icon_name
 from openpilot.starpilot.ui.onroad_state import AlertSize, OnroadAlert, OnroadState, SpeedLimitObservation
 from openpilot.starpilot.ui.presentation import FontRole, Profile
 
 NOW = 10_000_000_000
 DRIVE = 1_000_000_000
+LARGE_LINE = 'Turn left ont...'  # local: one larger line on the large card, cut where the card ends
+
+
+@pytest.fixture(autouse=True)
+def no_window(monkeypatch):
+  """Local: the large card is drawn 1.3 times larger through raylib's matrix stack, which crashes without a window."""
+  for name in ('rl_push_matrix', 'rl_pop_matrix', 'rl_translatef', 'rl_scalef'):
+    monkeypatch.setattr(rl, name, Mock())
 
 
 def message():
@@ -33,17 +41,26 @@ def message():
   return result
 
 
+def fonts_of(profile):
+  """Local: the large card is cut down to its widest line, so its text needs a width."""
+  fonts = Mock(profile=profile)
+  fonts.measure.side_effect = lambda text, role, size: NS(width=len(text) * size * .48)
+  return fonts
+
+
 def state():
   return OnroadState(False, False, 10., 50., SpeedLimitObservation(), navigation=navigation_display(message(), now_ns=NOW, drive_id=DRIVE))
 
 
 def test_large_navigation_optional_widget_controls_draw_and_touch_bounds():
-  card, observed = NavigationCard(Mock(profile=Profile.LARGE)), replace(state(), viewport_width=1860)
+  card, observed = NavigationCard(fonts_of(Profile.LARGE)), replace(state(), viewport_width=1860)
   placed = observed.customization['layouts']['large']['nav_card']
   placed.update(x=900, y=650)
   bounds = card.bounds(observed)
-  assert (bounds.x, bounds.y, bounds.width, bounds.height) == (900, 650, *NAV_CARD_SIZE)
-  assert card.bounds(replace(observed, viewport_width=2160)).x == 1200
+  # local: drawn 1.3 times larger, growing left and down from the placed top right corner
+  width, height = (round(length * LARGE_CARD_SCALE) for length in NAV_CARD_SIZE)
+  assert (bounds.x, bounds.y, bounds.width, bounds.height) == (900 + NAV_CARD_SIZE[0] - width, 650, width, height)
+  assert card.bounds(replace(observed, viewport_width=2160)).x == bounds.x + 300
   assert card.press(920, 670, observed)
   placed['enabled'] = False
   assert card.bounds(observed) is None
@@ -104,7 +121,7 @@ def test_arrival_time_uses_remaining_route_duration():
 
 @pytest.mark.parametrize('profile', [Profile.COMPACT, Profile.LARGE])
 def test_tap_collapses_and_swipe_never_toggles(profile):
-  card, observed = NavigationCard(Mock(profile=profile)), state()
+  card, observed = NavigationCard(fonts_of(profile)), state()
   original = card.bounds(observed)
   assert card.press(original.x + 20, original.y + 20, observed)
   card.release(original.x + 20, original.y + 20, observed)
@@ -141,7 +158,7 @@ def test_slc_decision_keeps_its_touch_priority_only_where_it_overlaps():
   assert card.bounds(replace(observed, longitudinal_active=False)) is not None  # No confirmation chooser while LONG is disengaged.
   # SLC being on, with no decision on screen, leaves the directions up.
   assert card.bounds(replace(state(), longitudinal_active=True, speed_limit=SpeedLimitObservation(action_enabled=True))) is not None
-  large = NavigationCard(Mock(profile=Profile.LARGE))
+  large = NavigationCard(fonts_of(Profile.LARGE))
   assert large.bounds(replace(state(), longitudinal_active=True, speed_limit=pending)) is not None
 
 
@@ -155,7 +172,7 @@ def test_renderer_keeps_actual_instruction_and_distance(profile):
        patch.object(rl, 'draw_line_ex'), patch.object(rl, 'draw_rectangle_rec'):
     card.render(state())
   text = ' '.join(call.args[0] for call in fonts.draw.call_args_list)
-  assert 'Turn left onto Main Street' in text
+  assert ('Turn left onto Main Street' if profile == Profile.COMPACT else LARGE_LINE) in text
   assert '400 ft' in text
   assert 'ETA 3:50 PM' in text
 
@@ -265,7 +282,7 @@ def test_replay_without_wall_anchor_omits_eta_but_keeps_recorded_navigation():
        patch.object(rl, 'draw_line_ex'), patch.object(rl, 'draw_rectangle_rec'):
     card.render(state())
   text = ' '.join(call.args[0] for call in fonts.draw.call_args_list)
-  assert 'Turn left onto Main Street' in text
+  assert LARGE_LINE in text
   assert '400 ft' in text
   assert 'min' in text
   assert 'ETA' not in text
@@ -318,8 +335,9 @@ def test_progress_bar_tracks_the_longest_remaining_distance_per_trip():
     card.render(observed)
     card.render(replace(observed, navigation=replace(observed.navigation, remaining_distance_m=2150.)))
   track, fill = (call.args[0] for call in rounded.call_args_list[-2:])
-  eta_width = len('ETA 3:50 PM') * 32 * .48
-  assert track.width == pytest.approx(NAV_CARD_SIZE[0] - 48 - eta_width - 18), 'the bar stops short of the ETA beside it'
+  eta_left = next(call.args[3] for call in fonts.draw.call_args_list if call.args[0] == 'ETA 3:50 PM')
+  # local: the bar lies under the arrow (122 wide), the ETA in the text column beside it
+  assert track.width == pytest.approx(122) and track.x + track.width < eta_left, 'the bar stops short of the ETA beside it'
   assert fill.width == pytest.approx(track.width * .5)
   card.bounds(replace(observed, navigation=replace(observed.navigation, key=('other', 1))))
   assert card._total == 0
@@ -346,14 +364,32 @@ def test_lane_strip_shows_near_the_turn_and_replaces_the_then_chip():
   with patch.object(card, '_icon', return_value=NS(width=100, height=100)) as icon, \
        patch.object(rl, 'draw_rectangle_rounded') as rounded, patch.object(rl, 'draw_rectangle_rounded_lines_ex'), \
        patch.object(rl, 'draw_texture_pro') as textures, patch.object(rl, 'draw_line_ex'), patch.object(rl, 'draw_rectangle_rec'):
-    card.render(replace(state(), navigation=nav))
-    assert rounded.call_count == 1 + len(LANES) + 1, 'the card, one cell per lane and the progress track; no Then chip'
+    card.render(replace(state(), viewport_width=1860, navigation=nav))
+    # local: the large card has no fill
+    assert rounded.call_count == len(LANES) + 1, 'one cell per lane and the progress track; no Then chip'
     assert 'Then' not in [call.args[0] for call in fonts.draw.call_args_list]
     assert textures.call_count == len(LANES), 'the lanes carry the maneuver; no separate icon'
     assert [call.args[0] for call in icon.call_args_list[1:]] == ['direction_turn_straight.png', 'direction_turn_right.png', 'direction_turn_right.png']
     rounded.reset_mock()
-    card.render(replace(state(), navigation=replace(nav, distance_m=900., then_distance_m=1200.)))
-    assert rounded.call_count == 1 + 1 + 1, 'too far for lanes: the card, the Then chip and the progress track'
+    card.render(replace(state(), viewport_width=1860, navigation=replace(nav, distance_m=900., then_distance_m=1200.)))
+    assert rounded.call_count == 1, 'too far for lanes: the progress track'
+    assert 'Then' in [call.args[0] for call in fonts.draw.call_args_list], 'and the outlined Then chip'
+
+
+def test_lanes_go_to_the_middle_of_the_full_width_road():
+  """Local: on the 2160 px road the lanes are drawn bottom centre and the card keeps its arrow and Then chip."""
+  fonts = fonts_of(Profile.LARGE)
+  card = NavigationCard(fonts, clock=lambda: datetime(2026, 10, 7, 15, 42))
+  nav = replace(state().navigation, lanes=LANES, then_type='turn', then_modifier='right', then_distance_m=300.)
+  with patch.object(card, '_icon', return_value=NS(width=100, height=100)) as icon, \
+       patch.object(rl, 'draw_rectangle_rounded') as rounded, patch.object(rl, 'draw_rectangle_rounded_lines_ex'), \
+       patch.object(rl, 'draw_texture_pro'):
+    card.render(replace(state(), viewport_width=2160, navigation=nav))
+  cells, track = [call.args[0] for call in rounded.call_args_list[:-1]], rounded.call_args_list[-1].args[0]
+  assert len(cells) == 2, 'only the usable lanes are lit'
+  assert all(685 <= cell.x and cell.x + cell.width <= 1475 for cell in cells) and track.height == 6
+  assert [call.args[0] for call in icon.call_args_list[:3]] == ['direction_turn_straight.png', 'direction_turn_right.png', 'direction_turn_right.png']
+  assert 'Then' in [call.args[0] for call in fonts.draw.call_args_list]
 
 
 def test_compact_navigation_widget_visibility_placement_and_touch():
@@ -371,7 +407,7 @@ def test_compact_navigation_widget_visibility_placement_and_touch():
 
 @pytest.mark.parametrize('scale', [.5, 1, 1.5, 2])
 def test_projection_navigation_resize_scales_draw_and_touch_together(scale):
-  card, observed = NavigationCard(Mock(profile=Profile.LARGE)), replace(state(), viewport_width=1860)
+  card, observed = NavigationCard(fonts_of(Profile.LARGE)), replace(state(), viewport_width=1860)
   placed = observed.customization['layouts']['large']['nav_card']
   placed.update(x=100, y=500, width=round(NAV_CARD_SIZE[0] * scale), height=round(NAV_CARD_SIZE[1] * scale))
   bounds = card.bounds(observed)
@@ -454,7 +490,7 @@ def test_auto_hide_tap_overrides_only_the_current_maneuver():
 @pytest.mark.parametrize('profile,enabled', [(Profile.COMPACT, False), (Profile.LARGE, True)])
 def test_auto_hide_is_compact_and_opt_in(profile, enabled):
   clock = [100.]
-  card = NavigationCard(Mock(profile=profile), monotonic=lambda: clock[0])
+  card = NavigationCard(fonts_of(profile), monotonic=lambda: clock[0])
   observed = auto_hide_state()
   if not enabled:
     del observed.customization['navAutoHide']

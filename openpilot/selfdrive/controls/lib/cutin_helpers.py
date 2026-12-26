@@ -200,7 +200,7 @@ def hold_side_corner_front_matches(
   max_missing_frames: int = 1,
 ) -> tuple[dict[int, int], dict[int, int]]:
   held_matches = dict(current_matches)
-  misses = {front_id: 0 for front_id in current_matches}
+  misses = dict.fromkeys(current_matches, 0)
   for front_id, corner_id in previous_matches.items():
     if front_id in held_matches or front_id not in available_front_ids:
       continue
@@ -329,7 +329,7 @@ def update_lane_relative_motion(
     + np.interp(d_rel, lane_xs, right_ys)
   ) / 2.0
   history.append((float(d_rel), float(y_rel), float(y_rel + current_center_y)))
-  if discontinuous or len(history) < history.maxlen:
+  if discontinuous or len(history) < (history.maxlen or 0):
     return 0.0, 0.0
 
   projected_d_paths = []

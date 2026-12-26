@@ -94,7 +94,9 @@ class CarrotCamera:
     dt = 0.0 if self.last_now is None else now_s - self.last_now
     self.last_now = now_s
     if not 0.0 <= dt <= 1.0:   # clock jump or a long gap: start over
-      self._drop(); self.candidate = None; self.last_read = None
+      self._drop()
+      self.candidate = None
+      self.last_read = None
       dt = 0.0
     step = max(float(v_ego), 0.0) * dt
     if self.limit is not None:

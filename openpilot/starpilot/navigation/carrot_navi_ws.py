@@ -171,12 +171,16 @@ def lane_info(value) -> list:
   return out if any(lane[0] for lane in out) else []
 
 
+def _dict(value) -> dict:
+  return value if isinstance(value, dict) else {}
+
+
 def compose(items: dict) -> dict:
   """The card's state from the latest item values (same keys as carrot_bridge.parse_guidance, plus raw values)."""
-  status = items.get("navigation_status") if isinstance(items.get("navigation_status"), dict) else {}
+  status = _dict(items.get("navigation_status"))
   cur, nxt = _guide(items.get("guidance_current")), _guide(items.get("guidance_next"))
-  route = items.get("route") if isinstance(items.get("route"), dict) else {}
-  vehicle = items.get("vehicle") if isinstance(items.get("vehicle"), dict) else {}
+  route = _dict(items.get("route"))
+  vehicle = _dict(items.get("vehicle"))
   if status.get("guidance_active") is False or status.get("off_route") is True or status.get("mode") in ("idle", "off_route"):
     cur = nxt = None
   code = _int(cur.get("turn_type"), -1, -1, 100_000) if cur else -1
@@ -210,6 +214,7 @@ class CarrotNaviServer:
     self.refuse_direct = refuse_direct  # wifi_direct.refuse, or None
     self.direct_refused = None  # what it said last
     self._app_control = None
+    self._running = set()  # work started without waiting for it
     self.log = log or (lambda level, msg: None)
     self.session_id = None
     self.revision = 0
@@ -259,7 +264,13 @@ class CarrotNaviServer:
              f"{self.stream_messages} messages this session); asking the app to start over")
     self.session_at = now  # the next wait counts from here, whether or not the app comes back
     self.stall_wait = min(self.stall_wait * 2, STALL_MAX_S)
-    asyncio.create_task(self._close_quietly(ws))  # not awaited: a dead peer takes seconds to close
+    self._background(self._close_quietly(ws))  # not awaited: a dead peer takes seconds to close
+
+  def _background(self, work) -> None:
+    """Run it without waiting. asyncio itself keeps no reference: an unreferenced task can vanish before it is done."""
+    task = asyncio.create_task(work)
+    self._running.add(task)
+    task.add_done_callback(self._running.discard)
 
   @staticmethod
   async def _close_quietly(ws) -> None:
@@ -307,7 +318,7 @@ class CarrotNaviServer:
       if not new_point and now - getattr(self, "_dist_last", 0.0) < 0.5:
         return
       self._dist_sig, self._dist_last = sig, now
-      route = self.items.get("route") if isinstance(self.items.get("route"), dict) else {}
+      route = _dict(self.items.get("route"))
       fields = {"mono": round(now, 3), "src": name, "new": new_point,
                 "dist": _int(cur.get("distance_m"), -1, -1, MAX_DISTANCE_M) if cur else -1,
                 "turn": sig[0] if sig else -1,
@@ -439,7 +450,7 @@ class CarrotNaviServer:
     sends a new requirements_query and the HUD's receiver joins the new session. Rate-limited in the relay."""
     try:
       ws = self._app_control
-      if ws is not None and not ws.closed and await self.relay.wants_renegotiation(self.session_id):
+      if ws is not None and not ws.closed and self.relay is not None and await self.relay.wants_renegotiation(self.session_id):
         self.log("info", "carrot_navi: asking the app to renegotiate so the HUD gets the session")
         await ws.close(code=1012, message=b"renegotiate")
     except Exception as e:
@@ -475,7 +486,7 @@ class CarrotNaviServer:
     ws = await self._open(request, MAX_CONTROL_BYTES)
     opened = time.monotonic()
     self._app_control = ws
-    asyncio.create_task(self._refuse_direct())  # the phone offers the direct link about a second after connecting
+    self._background(self._refuse_direct())  # the phone offers the direct link about a second after connecting
     self.app_version = _text(request.match_info.get("app_version", ""))
     self.control_opens += 1
     if self.control_opens <= 3 or self.control_opens % 100 == 0:
@@ -529,7 +540,7 @@ class CarrotNaviServer:
       if self._app_control is ws:  # not replaced by a newer control connection
         self._app_control = None
         if self.relay is not None:
-          asyncio.create_task(self.relay.close_control())
+          self._background(self.relay.close_control())
       now = time.monotonic()
       quiet = f"{now - self.last_stream:.0f} s after the last data" if self.last_stream else "without any data"
       self.log("info", f"carrot_navi: control closed, code {ws.close_code}, after {now - opened:.0f} s, {quiet}")
@@ -571,7 +582,7 @@ class CarrotNaviServer:
       self.sockets -= 1
       self.streams -= 1
       if relay is not None:
-        asyncio.create_task(relay.close())
+        self._background(relay.close())
     return ws
 
   async def index(self, request):
@@ -631,7 +642,7 @@ class CarrotNaviServer:
       self.sockets -= 1
       self.streams -= 1
       if relay is not None:
-        asyncio.create_task(relay.close())
+        self._background(relay.close())
     return ws
 
   # --- lifecycle ---------------------------------------------------------------------------------------------

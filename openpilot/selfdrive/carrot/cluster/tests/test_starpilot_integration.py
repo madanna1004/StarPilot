@@ -236,7 +236,7 @@ def test_hud_gets_navi_through_the_relay_on_starpilot():
   relay = (CLUSTER.parent / "navi_hud_relay.py").read_text(encoding="utf-8")
   assert 'HUD_NAVI_HOST = "127.0.0.1"' in relay  # never on the phone's network
   ws = (OPENPILOT / "starpilot" / "navigation" / "carrot_navi_ws.py").read_text(encoding="utf-8")
-  assert "relay = HudNaviRelay(log=log)" in ws and "CarrotNaviServer(log=log, relay=relay)" in ws
+  assert "relay = HudNaviRelay(log=log)" in ws and "CarrotNaviServer(log=log, relay=relay, " in ws
 
 
 def test_decoder_found_without_the_by_path_link(tmp_path=None):

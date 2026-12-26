@@ -8,7 +8,8 @@ from pathlib import Path
 # Jetlink is shipped as pinned source and uses the existing NumPy dependency.
 
 # One supported SDK preserves structured Bugsink crashes; transitives exist already.
-DIRECT_LIMITS = {"baseline": 39, "dev": 3, "safety": 5}
+# 40 here: upstream has 38, the external HUD needs pyusb (its display) and aiohttp (the phone's navigation).
+DIRECT_LIMITS = {"baseline": 40, "dev": 3, "safety": 5}
 TOOLING_PACKAGES = frozenset({
   "colorlog", "cppcheck", "execnet", "gcovr", "iniconfig", "jinja2", "lxml", "markupsafe",
   "pluggy", "pygments", "pytest", "pytest-mock", "pytest-xdist", "tree-sitter", "tree-sitter-c",

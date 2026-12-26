@@ -3,14 +3,23 @@ from dataclasses import replace
 from pathlib import Path
 import sys
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 CLUSTER = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CLUSTER))
+from openpilot.selfdrive.carrot import starpilot_compat  # noqa: F401 -- as in the HUD: carrotpilot's camera and params names
 import cluster_renderer as renderer_module
 from cluster_config import cluster_theme_brightness_percent
-from cluster_live import OpenpilotLiveSource, standby_state
+try:
+    import aiohttp  # noqa: F401
+except ImportError:  # the phone's web server, not part of these tests, needs a package that is not in uv.lock
+    sys.modules['aiohttp'] = Mock()
+    from cluster_live import OpenpilotLiveSource, standby_state
+    del sys.modules['aiohttp']  # other tests look for it to see whether they can run
+else:
+    from cluster_live import OpenpilotLiveSource, standby_state
 from cluster_models import PhoneMediaInfo
 from cluster_renderer import ClusterUiRenderer
 

@@ -128,6 +128,11 @@ record the prior output hash, exact difference fields and counts, regression sou
 hashes, and committed producing sources in the manifest. These records document the
 reviewed changes; they do not exclude any field from replay comparison.
 
+The Sonata planner reference includes two limits of this fork, which only lower the
+planned acceleration: the low-speed launch cap and no speeding up while turning. Its
+manifest entry records the prior output hash, the 253 changed `aTarget` samples and
+which limit explains each of them.
+
 Use `--output DIRECTORY` to place coverage, new logs and both diff reports outside
 the source tree. The predeploy runner supplies its results directory automatically.
 

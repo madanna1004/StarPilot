@@ -10,7 +10,7 @@ from openpilot.starpilot.ui.raylib import rl
 _CUES = ('lead', 'gibbous', 'curve', 'stop', 'boost', 'slowdown', 'chill', 'turn')
 
 # Local (2026-12-24, the user's choice): open only for a reason. StarPilot also opens it for 5 s whenever the border
-# colour, the set speed or the distance setting changes, which kept it open for 94-99 % of the time on this car.
+# color, the set speed or the distance setting changes, which kept it open for 94-99 % of the time on this car.
 REASONS = ('lead', 'stop', 'curve', 'slowdown', 'boost', 'speed', 'turn')
 OPEN_AFTER_S = .5        # a reason must last this long: "car ahead" often shows for only 0.1-0.4 s
 GAP_S = .3               # a shorter dropout does not start that time again

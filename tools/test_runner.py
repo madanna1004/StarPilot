@@ -19,6 +19,8 @@ from tools.ci import worker_diagnostics
 IGNORED = (
   ROOT / "openpilot/selfdrive/test/process_replay/test_processes.py",
   ROOT / "openpilot/tools/sim",
+  # this fork: pytest files of the external HUD, run in a program of their own (bolt_custom/tests/vehicle/test_hud_files.py)
+  ROOT / "openpilot/selfdrive/carrot/cluster/tests",
 )
 FAILURES = {"failed", "error", "xpassed"}
 CLASS_FIXTURES = ("setUpClass", "tearDownClass", "setup_class", "teardown_class")
