@@ -120,6 +120,14 @@ class TestSignalWatch(unittest.TestCase):
     self.assertEqual(watch([(3.0, [(RED, 600, 240, 6)]), (5.0, [(GREEN, 600, 254, 6)])]), [])  # green below red
     self.assertEqual(watch([(3.0, head("red", 430, 220) + [(RED, 600, 240, 6)]), (5.0, head("red", 430, 220) + [(GREEN, 600, 254, 6)])]), [])
 
+  def test_a_green_lamp_somewhere_else_does_not_count(self):
+    for name, dx, dy in (("left of the red one", -21, 0), ("touching it", 7, 0), ("far to the right", 90, 0), ("lower right", 21, 15), ("upper right", 21, -15)):
+      with self.subTest(name):
+        self.assertEqual(watch([(3.0, [(RED, 450, 200, 7)]), (5.0, [(GREEN, 450 + dx, 200 + dy, 7)])]), [])
+    for size in (3.0, 16.0):  # not the same kind of lamp
+      with self.subTest(size=size):
+        self.assertEqual(watch([(3.0, [(RED, 450, 200, 7)]), (5.0, [(GREEN, 480, 200, size)])]), [])
+
   def test_a_red_lamp_elsewhere_does_not_hide_the_change(self):
     truck = [(RED, 264, 228, 6)]  # measured: the top brake light of a truck in the next lane
     self.assertEqual(len(watch([(3.0, truck + head("red", 449, 241)), (3.0, truck + head("green", 449, 241))])), 1)
@@ -229,7 +237,7 @@ def notices(green_at=5.0, *, gear="low", gas_at=None, left=False, lead=None, on=
         gl.write_note(now, note)
       stands = at >= stands_from
       gone = model_clears_at is not None and at >= model_clears_at
-      scene = {k: v.as_builder() for k, v in serialized_scene(now, speed=0.0 if stands else 1.0, standstill=stands, horizon=80.0 if gone else 30.0,
+      scene = {k: v.as_builder() for k, v in serialized_scene(now, speed=0.0 if stands else 1.0 if model_clears_at is None else 10.0, standstill=stands, horizon=80.0 if gone else 30.0,
                                                               lead_present=lead is not None, lead_distance=lead or 50.0, lead_speed=0.0).items()}
       car = scene["carState"]
       car.gearShifter, car.gasPressed, car.leftBlinker = gear, gas_at is not None and at >= gas_at, left
@@ -276,8 +284,9 @@ class TestNotice(unittest.TestCase):
     self.assertEqual(list(notices(lead=30.0)), [(1, 5.0)])
 
   def test_not_told_twice_when_the_model_sees_it_too(self):
-    self.assertEqual(len(notices(model_clears_at=4.5)), 1)
-    self.assertEqual(len(notices(model_clears_at=8.5)), 1)
+    self.assertEqual(notices(green_at=None, stands_from=3.0, model_clears_at=5.0), {(1, 5.0): (5.0, 7.95)})  # the model alone, as before
+    self.assertEqual(notices(green_at=5.5, stands_from=3.0, model_clears_at=5.0), {(1, 5.0): (5.0, 7.95)})
+    self.assertEqual(notices(green_at=5.0, stands_from=3.0, model_clears_at=9.0), {(1, 5.0): (5.0, 7.95)})
 
   def test_the_note(self):
     with tempfile.TemporaryDirectory() as d:
