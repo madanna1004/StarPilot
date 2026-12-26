@@ -8,6 +8,7 @@ import pytest
 
 CLUSTER = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CLUSTER))
+from openpilot.selfdrive.carrot import starpilot_compat  # noqa: F401 -- as in the HUD: carrotpilot's camera and params names
 import cluster_renderer as renderer_module
 from cluster_config import cluster_theme_brightness_percent
 from cluster_live import OpenpilotLiveSource, standby_state

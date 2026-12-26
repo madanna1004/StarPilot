@@ -7,6 +7,7 @@ CLUSTER_DIR = Path(__file__).resolve().parents[1]
 if str(CLUSTER_DIR) not in sys.path:
   sys.path.insert(0, str(CLUSTER_DIR))
 
+from openpilot.selfdrive.carrot import starpilot_compat  # noqa: F401 -- as in the HUD: carrotpilot's camera and params names
 from cluster_renderer import decode_phone_media_art_base64, phone_media_image_extensions
 
 
