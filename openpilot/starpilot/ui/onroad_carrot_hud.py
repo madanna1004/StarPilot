@@ -8,7 +8,7 @@ bottom left), holding:
   2026-12-07: the current speed moved to StarPilot's top-centre current_speed widget), the gear in a green box,
   and the following distance as 1-3 bars;
 - bottom row: the driving mode (EXP / CHILL / AOL / TRAF / OFF), the speed limit (NDA camera or section limit,
-  labelled CAM and blinking; otherwise the NDA road limit, labelled LIMIT), and GPS (green with a fix).
+  labeled CAM and blinking; otherwise the NDA road limit, labeled LIMIT), and GPS (green with a fix).
 While an NDA camera is ahead and the car is over its limit, the card background blinks red.
 
 It replaces the separate current speed, cruise/MAX card and following distance widgets, which should be
@@ -26,6 +26,7 @@ import atexit
 import json
 import os
 import time
+from typing import Any
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.starpilot.ui.onroad_card_cache import CardCache
@@ -54,7 +55,7 @@ BARS_TOP = GEAR_BOX[1] + GEAR_BOX[3] + 10.0  # three bars, 24 px apart, widest o
 BARS_HEIGHT = 72.0
 DM_TOP = BARS_TOP + BARS_HEIGHT + 8.0  # where the driver monitor icon (saved layout) sits, under the bars
 DRAWN = (CARD[0], CARD[1], GEAR_BOX[0] + GEAR_BOX[2] - CARD[0], CARD[3])  # card + side column
-# Saved large-layout spot of StarPilot's driver monitor icon that puts it centred under the bars: the icon's ink is
+# Saved large-layout spot of StarPilot's driver monitor icon that puts it centered under the bars: the icon's ink is
 # 68 x 92 at (x + 30, y + 17) for size 128 (measured with the layout preview, 2026-12-17). Set in the saved layout.
 DM_PLACEMENT = (514, 865)
 DM_INK = (DM_PLACEMENT[0] + 30.0, DM_PLACEMENT[1] + 17.0, 68.0, 92.0)
@@ -183,7 +184,7 @@ def gear_letter(sm, now: float) -> str:
 # pandaStates.voltage reads ~0.2 V, so it is never used. The UI's SubMaster has no peripheralState, so the card
 # keeps its own subscriber, polled without blocking at most once a second.
 VOLT_RANGE = (6.0, 16.0)
-_periph = {"sm": None, "failed": False, "polled": -1e9}
+_periph: dict[str, Any] = {"sm": None, "failed": False, "polled": -1e9}
 
 
 def _own_peripheral_mv(now: float) -> float | None:
@@ -242,7 +243,7 @@ def gps_fix(sm, now: float) -> bool:
   return False
 
 
-_carrot = {"read_at": -1e9, "mtime": None, "data": None}
+_carrot: dict[str, Any] = {"read_at": -1e9, "mtime": None, "data": None}
 
 
 def carrot_speed(now: float) -> dict:
@@ -373,7 +374,7 @@ def _box(x, y, w, h, fill, outline=WHITE, thick=2.0, roundness=0.25):
 
 
 def _text_center(fonts, text, role, size, cx, cy, color, shadow=True):
-  """Draw text with its ink centred on (cx, cy)."""
+  """Draw text with its ink centered on (cx, cy)."""
   width = fonts.measure(text, role, size).width
   top, bottom = fonts.vertical_ink(text, role, size)
   x = cx - width / 2
@@ -500,7 +501,7 @@ NAV_MAP_PLACEMENT = {"x": 1080, "y": 240, "width": 710, "height": 458}
 
 
 def model_source_origin(viewport_width: float) -> tuple[float, float]:
-  """Screen point of the icon centre (the icon is drawn centred on the local origin)."""
+  """Screen point of the icon centre (the icon is drawn centered on the local origin)."""
   return float(viewport_width) - MODEL_SOURCE_FROM_RIGHT, MODEL_SOURCE_Y
 
 

@@ -12,7 +12,7 @@ from openpilot.starpilot.ui.onroad_torque_draw import TorqueBarPainter
 from openpilot.starpilot.ui.onroad_torque_geometry import CAP_RADIUS, LARGE_CAP_RADIUS
 
 
-# Local 2026-12-11: the large bar is centred on the screen (the user's choice) and gets smaller while a wide navigation
+# Local 2026-12-11: the large bar is centered on the screen (the user's choice) and gets smaller while a wide navigation
 # card is shown, so the see-through cards have nothing behind their text. Saved x/y still shift it.
 LARGE_FIT_SCALE = 0.66
 LARGE_FIT_DOWN = 25.0  # lower, so full torque stays clear of the lanes drawn above it
@@ -26,14 +26,14 @@ BAR_TOP = 860.0  # the bar's top at full torque is ~880 on screen; a card reachi
 
 
 def large_fit_scale(state, center_x: float) -> tuple[float, bool]:
-  """(scale, fixed) of the large bar centred at center_x: fixed beside the phone navigation card, else smaller while a
+  """(scale, fixed) of the large bar centered at center_x: fixed beside the phone navigation card, else smaller while a
   wide card is shown."""
   try:
     from openpilot.starpilot.ui.onroad_carrot_navi import card_rect
     x, y, _, h = card_rect(state)  # the card at its widest
   except Exception:
-    x = y = h = None
-  if x is not None and y + h > BAR_TOP:
+    x, y, h = 0.0, 0.0, 0.0  # no card
+  if y + h > BAR_TOP:
     return max(0.0, min(LARGE_FIT_SCALE, (x - CARD_GAP - center_x) / LARGE_HALF_WIDTH)), True
   return min(LARGE_FIT_SCALE, center_room(CARD_GAP) / LARGE_HALF_WIDTH), False
 
@@ -104,7 +104,7 @@ class TorqueBarWidget:
       else:
         self._painter.render(rect, torque, alpha, screen_width, cap_radius, (dx, dy - 6 if profile == 'compact' else dy))
       return
-    # Local 2026-12-11: comma 3 large screen keeps the user's centred, fitted bar.
+    # Local 2026-12-11: comma 3 large screen keeps the user's centered, fitted bar.
     # The painter centres the arc at the content middle + 8 and hangs it from the content bottom.
     center, bottom = rect.x + rect.width / 2 + 8, rect.y + rect.height
     target, fixed = large_fit_scale(state, LARGE_FIT_CENTER_X + dx)

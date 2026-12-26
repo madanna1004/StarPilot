@@ -47,9 +47,9 @@ function run_tests() {
   run "check_shell" python3 "$DIR/check_shell.py" "${SHELL_FILES[@]}"
   run "check_dependencies" python3 "$DIR/check_dependencies.py"
   run "check_indentation" "$DIR/check_indentation.py" "${PYTHON_FILES[@]}"
-  run "check_added_large_files" "$DIR/check_added_large_files.py" --maxkb=120 "${ALL_FILES[@]}"
-  run "check_shebang_scripts_are_executable" "$DIR/check_shebang_scripts_are_executable.py" "${ALL_FILES[@]}"
-  run "check_shebang_format" "$DIR/check_shebang_format.sh" "${ALL_FILES[@]}"
+  run "check_added_large_files" "$DIR/check_added_large_files.py" --maxkb=120 "${STYLE_FILES[@]}"
+  run "check_shebang_scripts_are_executable" "$DIR/check_shebang_scripts_are_executable.py" "${STYLE_FILES[@]}"
+  run "check_shebang_format" "$DIR/check_shebang_format.sh" "${STYLE_FILES[@]}"
   run "check_nomerge_comments" "$DIR/check_nomerge_comments.sh" "${ALL_FILES[@]}"
 
   if [[ -z "$FAST" ]]; then
@@ -108,10 +108,16 @@ RUN=$([ -z "$RUN" ] && echo "" || echo "!($(echo "$RUN" | sed 's/ /|/g'))")
 SKIP="@($(echo "$SKIP" | sed 's/ /|/g'))"
 
 ALL_FILES=()
+STYLE_FILES=()
 PYTHON_FILES=()
 while IFS= read -r -d '' f; do
   if [[ -f $f ]]; then
     ALL_FILES+=("$f")
+    # The external HUD comes from CarrotPilot and keeps its own style, so that its updates can still be merged.
+    case $f in
+      openpilot/selfdrive/carrot/*|openpilot/selfdrive/navdy/*) continue ;;
+    esac
+    STYLE_FILES+=("$f")
     # Vendored third-party sources keep their upstream indentation.
     if [[ $f == *.py && $f != openpilot/starpilot/galaxy_bluetooth/vendor/* ]]; then
       PYTHON_FILES+=("$f")
@@ -124,6 +130,7 @@ SHELL_FILES=()
 while IFS= read -r -d '' f; do
   case $f in
     msgq_repo/*|opendbc_repo/*|panda/*|rednose_repo/*|teleoprtc_repo/*|tinygrad_repo/*|tinygrad_model_runtime/*|jetlink_repo/*) continue ;;
+    openpilot/selfdrive/carrot/*|openpilot/selfdrive/navdy/*) continue ;;
   esac
   if [[ -f $f ]]; then
     SHELL_FILES+=("$f")

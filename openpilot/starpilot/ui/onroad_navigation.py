@@ -41,8 +41,8 @@ OUTLINE_SHADOW = rl.Color(0, 0, 0, 170)
 # the lead distance (ends y=675) and driver icon (688), above the torque bar at full torque (starts 851): x0, x1, y, height.
 # 1.3x larger at the user's request; with six or more lanes the width between the cards sets the size.
 CENTER_LANES = (685., 1475., 694., 148.)
-# Local 2026-12-11: the lanes and the torque bar are centred on the screen, under the speed (the user's choice). A wide
-# navigation card reaches into that room, so both get smaller, still centred, while one is shown.
+# Local 2026-12-11: the lanes and the torque bar are centered on the screen, under the speed (the user's choice). A wide
+# navigation card reaches into that room, so both get smaller, still centered, while one is shown.
 SCREEN_CENTER_X = 1080.
 _card_left = (0., -1e9)  # left edge of the large navigation card and when it was drawn
 
@@ -53,7 +53,7 @@ def note_card_left(x):
 
 
 def center_room(gap):
-  """How far centred things may reach from the screen centre without touching the navigation card on the right."""
+  """How far centered things may reach from the screen centre without touching the navigation card on the right."""
   left, at = _card_left
   return max(left - gap - SCREEN_CENTER_X, 120.) if time.monotonic() - at < .25 else math.inf
 CENTER_LANES_MIN_WIDTH = 2160

@@ -20,6 +20,7 @@ import os
 import time
 from importlib.resources import files
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from openpilot.common.swaglog import cloudlog
@@ -179,7 +180,7 @@ class HangulFont:
 
   def __init__(self, path: Path = FONT_FILE, size: int = FONT_SIZE):
     self.path, self.size = path, size
-    self.font = None
+    self.font: Any = None
     self.failed = False  # a failed load is not retried: loading costs ~0.1 s, too much to repeat per frame
     self.scale = 1.0     # the UI profile's font_scale, as StarPilot's own text uses
     self.chars = set(BASE_CHARS)
@@ -276,7 +277,7 @@ def trip_label(distance_m: float, seconds: float, now: float | None = None) -> s
   CarrotPilot also writes '도착:' and decimals; dropping them keeps the row near its 48 size on this card."""
   text = ""
   if seconds > 0:
-    eta = time.localtime((time.time() if now is None else now) + seconds)  # wall clock: an arrival time, not a duration
+    eta = time.localtime((time.time() if now is None else now) + seconds)  # noqa: TID251 -- an arrival time needs the wall clock
     text = f"{max(1, int(seconds // 60))}분({eta.tm_hour:02d}:{eta.tm_min:02d})"  # rounded down like the phone app
   if distance_m > 0:
     text = f"{text} · {distance_label(distance_m)}" if text else distance_label(distance_m)
@@ -420,7 +421,7 @@ def _paint(fonts, lay: dict, y: float, h: float, icons) -> None:
     _font.draw(row, small, tx, centre - INK_CENTER * small * _font.scale, SUBTLE)
   if chip_w and nxt is not None:  # the next maneuver when it follows closely
     cx = tx + lay["chip_after"] + 18 * scale
-    cy = (centres[1] if len(rows) > 1 else y + 12 * scale + dist_size / 2 + 6 * scale) - (chip_size + 8) / 2
+    cy = (centres[-1] if len(rows) > 1 else y + 12 * scale + dist_size / 2 + 6 * scale) - (chip_size + 8) / 2
     rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(cx, cy, chip_w, chip_size + 8), .5, 8, BORDER_PX, BORDER)
     _font.draw("다음", chip_size - 4, cx + 12 * scale, cy + 6, CHIP_TEXT)
     ix = cx + lay["label_w"] + 20 * scale
@@ -442,7 +443,7 @@ def render_carrot_navi(fonts, content, state=None) -> None:
   data = _state.get(now)
   rect = card_rect(state) if data is not None and state is not None and not _hidden_by_state(state) else None
   last_rect = rect
-  if rect is None:
+  if rect is None or data is None:
     _guard.set_visible(False)
     return
   _guard.set_visible(True)

@@ -9,7 +9,6 @@ import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log
 from opendbc.car.interfaces import ACCEL_MIN, ACCEL_MAX
 from opendbc.car.gm.values import NO_ACC_BOLT_CAR, bolt_pedal_regen_gear, is_bolt_pedal_profile
-from openpilot.starpilot.longitudinal.lead_takeoff_preferences import MAX_ACCEL as TAKEOFF_ACCEL_MAX
 # Local Bolt patch (2026-12-07): Faster Takeoffs keeps its early departure from a stop, but never
 # raises the acceleration ceiling above the normal limits (1.6 m/s^2 from standstill).
 TAKEOFF_ACCEL_MAX = ACCEL_MAX
@@ -893,7 +892,7 @@ class LongitudinalPlanner:
     if self.launch_hold:
       self.output_a_target = min(float(self.output_a_target), HOLD_ACCEL)
       self.output_should_stop = True
-    # Local 2026-12-23: the last metres behind a standing car, see stop_gap.py. It only eases braking.
+    # Local 2026-12-23: the last meters behind a standing car, see stop_gap.py. It only eases braking.
     try:
       plan = float(self.output_a_target)
       model = sm['modelV2']
@@ -910,7 +909,7 @@ class LongitudinalPlanner:
         self.output_a_target = eased
         self.stop_gap_log_frame += 1
         if self.stop_gap_log_frame % 10 == 1:
-          cloudlog.event('stop_gap', d=round(self.stop_gap.distance, 1), v=round(v_ego * 3.6, 1), plan=round(plan, 2), eased=round(eased, 2))
+          cloudlog.event('stop_gap', d=round(self.stop_gap.distance or 0., 1), v=round(v_ego * 3.6, 1), plan=round(plan, 2), eased=round(eased, 2))
       else:
         self.stop_gap_log_frame = 0
     except Exception:

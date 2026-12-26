@@ -5,7 +5,7 @@ for a go and launched the car into the crosswalk while the vehicle light was sti
 with no lead in front, the car stays stopped until the driver taps the gas or presses RES (accelCruise). StarPilot's
 Green Light chime (GreenLightAlert, on) already tells the driver when the model thinks it may go.
 
-A lead close in front, or pulling away within 60 m, keeps the stock behaviour (follow it when it leaves). This only ever holds the car.
+A lead close in front, or pulling away within 60 m, keeps the stock behavior (follow it when it leaves). This only ever holds the car.
 `navi_green` is the hook for a navigation traffic-light source: True confirms (green for us), False holds even a
 model go, None means no data (the confirmation rule applies). Nothing feeds it yet.
 """

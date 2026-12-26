@@ -68,7 +68,7 @@ RANGES = {"<u2": (0.0, 65535.0), "<i2": (-32768.0, 32767.0)}
 
 
 def _scaled(lists, scale: float, dtype: str) -> list[bytes]:
-  """Lists of metres as whole numbers ('<u2', '<i2'), cut at the ends of their range. All lists in one numpy pass."""
+  """Lists of meters as whole numbers ('<u2', '<i2'), cut at the ends of their range. All lists in one numpy pass."""
   values, ends = [], []
   for reader in lists:
     values += reader
@@ -116,7 +116,8 @@ def model(m) -> bytes:
   for lead, lead_x in zip(leads, x[len(lines):], strict=True):
     side, speed = lead.y, lead.v  # only their first values
     out += [struct.pack("<f", _num(lead.prob)), lead_x, _floats([side[0]] if len(side) else ()), _floats([speed[0]] if len(speed) else ())]
-  out += [_floats(m.laneLineStds), struct.pack("<iff", min(m.frameAge, 0x7fffffff), _num(m.frameDropPerc), _num(m.modelExecutionTime))]
+  out += [_floats(m.laneLineStds), struct.pack("<iff", min(m.frameAge, 0x7fffffff), _num(m.frameDropPerc),  # codespell:ignore iff
+                                             _num(m.modelExecutionTime))]
   return b"".join(out)
 
 
@@ -155,7 +156,8 @@ def navigation(state: dict | None) -> bytes:
     value = state.get(key)
     return min(max(int(value), 0), 2_000_000) if isinstance(value, (int, float)) and math.isfinite(value) else 0
 
-  speed = state.get("speed") if isinstance(state.get("speed"), dict) else {}
+  speed = state.get("speed")
+  speed = speed if isinstance(speed, dict) else {}
   state = {**state, **{key: value for key, value in speed.items() if key.startswith(("cam_", "road_limit"))}}
   turn, text = turn_of(str(state.get("maneuver") or ""), str(state.get("modifier") or ""))
   camera = number("cam_limit_kph") > 0 and number("cam_distance_m") > 0
@@ -297,7 +299,7 @@ class BevLink:
         if frames:
           await asyncio.wait_for(phone.ws.send_bytes(batch(frames.values())), SEND_TIMEOUT_S)
           phone.sent += 1
-    except (asyncio.TimeoutError, OSError, RuntimeError):
+    except (TimeoutError, OSError, RuntimeError):
       phone.drop()  # a dead Wi-Fi link: the app opens a new connection by itself
 
   async def compact_state(self, request: web.Request) -> web.StreamResponse:
@@ -335,7 +337,7 @@ class BevLink:
       async for _ in ws:
         pass  # nothing the app says is used
       seconds = max(time.monotonic() - since, 0.001)
-      self.log("info", f"bev_link: app left after {seconds:.0f} s, {phone.sent / seconds:.1f} pictures/s, "
+      self.log("info", f"bev_link: app left after {seconds:.0f} s, {phone.sent / seconds:.1f} pictures/s, " +
                        f"{(time.process_time() - cpu) / seconds:.1%} of a core")
     finally:
       if sender is not None:
@@ -385,7 +387,7 @@ async def _main() -> None:
       await link.close()
       try:
         await asyncio.wait_for(stop.wait(), 10)
-      except asyncio.TimeoutError:
+      except TimeoutError:
         pass
   await link.stop()
 

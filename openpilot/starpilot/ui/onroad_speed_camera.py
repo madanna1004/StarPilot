@@ -1,7 +1,7 @@
 """Speed camera widget for the large onroad view. Display only.
 
 The camera comes from NDA (road-limit v2, naviData) or else from the phone app (TMAP through carrot_navi_ws).
-A square speed-limit sign with the camera or section limit, centred with its text under the current speed
+A square speed-limit sign with the camera or section limit, centered with its text under the current speed
 (follows that widget if it is moved in onroad customization), and to its right the remaining distance and
 "과속 카메라" / "구간 단속". The ring turns amber above 85% of the limit (the threshold selfdrived warns at) and
 pulses red above the limit.
@@ -178,7 +178,7 @@ TEXT_GAP = 22.0  # between the sign and its distance text
 
 def speed_anchor(state) -> tuple[float, float]:
   """Centre x and bottom y of the current-speed widget (layout A, 2026-12-17: the sign sits right under the speed).
-  The widget moves with the wider road only when centred (widget_anchor_shift, as the widget itself places it)."""
+  The widget moves with the wider road only when centered (widget_anchor_shift, as the widget itself places it)."""
   cx, bottom = 1080.0, 250.0
   try:
     from openpilot.starpilot.ui.onroad_customization import placement, widget_anchor_shift, widget_size
@@ -210,7 +210,7 @@ def current_camera(sm, state, now: float):
 
 
 def sign_center(state, text_width: float) -> tuple[float, float]:
-  """Centre of the square sign; the sign and its text are centred as one group under the speed."""
+  """Centre of the square sign; the sign and its text are centered as one group under the speed."""
   cx, bottom = speed_anchor(state)
   group = 2 * CLOCK_SIGN_RADIUS + TEXT_GAP + text_width
   return cx - group / 2 + CLOCK_SIGN_RADIUS, bottom + SPEED_GAP + CLOCK_SIGN_RADIUS
