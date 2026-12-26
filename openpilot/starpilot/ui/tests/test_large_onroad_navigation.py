@@ -162,8 +162,12 @@ def test_wheel_and_legacy_navigation_hit_boxes_follow_resized_camera(width):
   assert wheel.claimed
   wheel.release(x, 120, observed)
   assert len(emitted) == 1
-  nav = NavigationCard(Mock(profile=runtime_app.Profile.LARGE))
-  bounds = nav.bounds(observed)
+  # local: the card is as wide as its longest line, with the right edge where it was
+  fonts = Mock(profile=runtime_app.Profile.LARGE, measure=lambda text, role, size: NS(width=len(text) * size * .5))
+  nav = NavigationCard(fonts)
+  bounds, placed = nav.bounds(observed), nav._placed(observed)
+  assert 0 < bounds.width < placed.width
+  assert bounds.x + bounds.width == pytest.approx(placed.x + placed.width)
   assert bounds.x + bounds.width < width
   assert nav.press(bounds.x + 20, bounds.y + 20, observed)
   nav.release(bounds.x + 20, bounds.y + 20, observed)
