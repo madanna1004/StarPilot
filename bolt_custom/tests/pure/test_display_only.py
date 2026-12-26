@@ -95,6 +95,33 @@ class TestDisplayOnly(unittest.TestCase):
     dead = [SimpleNamespace(name=name, shouldBeRunning=True, running=False) for name in ("bev_link", "controlsd")]
     self.assertEqual(health["driving_process_failures"](dead), {"controlsd"})
 
+  def test_green_light_reader_only_tells_the_driver(self):
+    source = (ROOT / "openpilot/starpilot/green_light.py").read_text(encoding="utf-8")
+    for word in ("pub_sock", "PubMaster", "PubSocket", "Params", "sendcan", "subprocess", "config_realtime_process", "SCHED_FIFO"):
+      self.assertNotIn(word, source)
+    # the only way out is the driver's notice: nothing else reads the note or imports the reader
+    users = {path.relative_to(ROOT).as_posix() for path in (ROOT / "openpilot").rglob("*.py") if "tests" not in path.parts and
+             any(name in path.read_text(encoding="utf-8") for name in ("starpilot.green_light", "starpilot_green_light"))}
+    self.assertEqual(users, {"openpilot/starpilot/green_light.py", "openpilot/starpilot/audio/departure_alert.py",
+                             "openpilot/system/manager/process_config.py"})
+    planner = PLANNER.read_text(encoding="utf-8")
+    self.assertEqual(planner.count("self.departure_notifications"), 2)
+    self.assertIn("hold.departureAlertKind, hold.departureAlertMonoTime = self.departure_notifications.sample(sm, self.CP, self)", planner)
+
+    config = (ROOT / "openpilot/system/manager/process_config.py").read_text(encoding="utf-8")
+    self.assertIn('PythonProcess("green_light", "openpilot.starpilot.green_light", green_light, enabled=COMMA_HARDWARE),', config)
+    rule = next(node for node in ast.parse(config).body if isinstance(node, ast.FunctionDef) and node.name == "green_light")
+    for arg in rule.args.args:
+      arg.annotation = None
+    rule.returns = None
+    for started, wanted, off, runs in ((True, True, False, True), (False, True, False, False), (True, False, False, False), (True, True, True, False)):
+      namespace: dict = {"os": SimpleNamespace(path=SimpleNamespace(exists={"/data/starpilot_green_light/disabled": off}.__getitem__))}
+      exec(compile(ast.Module(body=[rule], type_ignores=[]), "process_config", "exec"), namespace)
+      self.assertEqual(namespace["green_light"](started, SimpleNamespace(get_bool={"GreenLightAlert": wanted}.__getitem__), None), runs)
+    health: dict = {}
+    exec((ROOT / "openpilot/system/manager/process_health.py").read_text(encoding="utf-8"), health)
+    self.assertEqual(health["driving_process_failures"]([SimpleNamespace(name="green_light", shouldBeRunning=True, running=False)]), set())
+
   def test_custom_files_compile(self):
     files = custom_files()
     self.assertGreaterEqual(len(files), 6)

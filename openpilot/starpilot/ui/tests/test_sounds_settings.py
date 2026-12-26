@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.soundd import ALERT_VOLUME_KEYS, CRITICAL_MAX, AudibleAlert, Soundd, sound_list
+from openpilot.selfdrive.ui.soundd import ALERT_VOLUME_KEYS, CRITICAL_MAX, GREEN_LIGHT, AudibleAlert, Soundd, sound_list
 from openpilot.starpilot.audio.alert_volume import AUTO, SPECS, VOLUMES, effective_volume, read_volume
 from openpilot.starpilot.ui import sounds_compact
 from openpilot.starpilot.ui.feature_settings_state import (
@@ -513,7 +513,7 @@ class SoundsSettingsTests(unittest.TestCase):
     sound.current_volume = 0.17
     sound.pending_stop = False
     for alert in sound_list:
-      if alert == CRITICAL_MAX:
+      if alert in (CRITICAL_MAX, GREEN_LIGHT):
         self.assertNotIn(alert, ALERT_VOLUME_KEYS)
       else:
         self.assertIn(alert, ALERT_VOLUME_KEYS)

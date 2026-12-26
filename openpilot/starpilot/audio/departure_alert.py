@@ -4,6 +4,7 @@ import math
 import time
 
 from openpilot.starpilot.drive_state.forward import FORWARD_GEARS
+from openpilot.starpilot.green_light import GreenNotice, car_ahead
 from openpilot.starpilot.saved_source import read_saved
 
 KEYS = ('GreenLightAlert', 'LeadDepartingAlert')
@@ -12,6 +13,7 @@ TOGGLES = (
   (KEYS[1], 'Lead Departing Alert', 'Chimes when the tracked vehicle ahead starts moving while you remain stopped.'),
 )
 DURATION_NS = 3_000_000_000
+GREEN_SOUND_AFTER_NS = 2_000_000_000  # green light: the text first, the sound only if the car still stands then
 EVENT_TYPE = 'departureNotice'
 ALERT_TYPES = ('greenLight/warning', 'leadDeparting/warning')
 
@@ -89,8 +91,30 @@ class DepartureNotifications:
     self.projector = None
     self.episode = DepartureEpisode()
     self.drive = 0
+    self.green = GreenNotice()
 
   def sample(self, sm, cp, planner, *, clocks=None):
+    notice = self._scene_notice(sm, cp, planner, clocks=clocks)
+    if not self.enabled[0]:
+      return notice
+    try:
+      green = self._camera_notice(sm, cp, clocks[0] if clocks is not None else time.monotonic_ns())
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, RuntimeError):
+      return notice
+    return notice if notice[0] else green
+
+  def _camera_notice(self, sm, cp, now):
+    """The wide camera saw our light turn green (green_light.py): the model cannot see it from the stop line."""
+    device, car, drive = sm['deviceState'], sm['carState'], int(sm['deviceState'].startedMonoTime)
+    waiting = (device.started and not (cp.passive or cp.dashcamOnly or cp.notCar) and sm.all_checks(['deviceState', 'carState']) and
+               car.canValid and not car.canTimeout and _stopped_in_forward_gear(car) and not car.leftBlinker)
+    told = self.green.notice[0] == 0 and self.episode.fired
+    notice = self.green.step(now_ns=now, model_ns=int(sm.logMonoTime['modelV2']), drive=drive, waiting=waiting, ahead=car_ahead(sm['radarState']),
+                             enabled=self.enabled[0], told=told, duration_ns=DURATION_NS)
+    self.episode.fired |= bool(notice[0])  # one notice for each stop
+    return notice
+
+  def _scene_notice(self, sm, cp, planner, *, clocks=None):
     now = clocks[0] if clocks is not None else time.monotonic_ns()
     if now >= self.next_refresh:
       self.next_refresh = now + 1_000_000_000
@@ -198,8 +222,9 @@ def departure_alerts(sm, cs, *, enabled, now_ns, car_ns, car_valid):
   except (AttributeError, KeyError, TypeError, ValueError, OverflowError, RuntimeError):
     return []
   from openpilot.selfdrive.selfdrived.events import Alert, AlertSize, AlertStatus, AudibleAlert, Priority, VisualAlert
+  sound = AudibleAlert.none if kind == 1 and now_ns - event_ns < GREEN_SOUND_AFTER_NS else AudibleAlert.prompt
   alert = Alert('Green Light' if kind == 1 else 'Lead Vehicle Departing', '', AlertStatus.userPrompt,
-                AlertSize.small, Priority.LOW, VisualAlert.none, AudibleAlert.prompt, (DURATION_NS - (now_ns - event_ns)) / 1e9)
+                AlertSize.small, Priority.LOW, VisualAlert.none, sound, (DURATION_NS - (now_ns - event_ns)) / 1e9)
   alert.alert_type, alert.event_type = ALERT_TYPES[kind - 1], EVENT_TYPE
   return [alert]
 

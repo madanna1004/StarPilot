@@ -152,6 +152,11 @@ def bev_link(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and not os.path.exists("/data/starpilot_bev_link/disabled")
 
 
+def green_light(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # looks at the traffic light for the green light notice, only while driving
+  return started and params.get_bool("GreenLightAlert") and not os.path.exists("/data/starpilot_green_light/disabled")
+
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -203,6 +208,7 @@ procs = [
   PythonProcess("road_speed_limiter", "openpilot.selfdrive.road_speed_limiter", only_onroad),
   PythonProcess("carrot_navi", "openpilot.starpilot.navigation.carrot_navi_ws", carrot_navi_receiver),
   PythonProcess("bev_link", "openpilot.starpilot.navigation.bev_link", bev_link, enabled=COMMA_HARDWARE),
+  PythonProcess("green_light", "openpilot.starpilot.green_light", green_light, enabled=COMMA_HARDWARE),
   PythonProcess("vision_slc", "openpilot.starpilot.speed_limits.vision.producer", vision_slc_development),
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", driverview, enabled=(WEBCAM or not PC)),
   PythonProcess("sensord", "openpilot.system.sensord.sensord", sensord_run, enabled=not PC, restart_on_exit=True),
