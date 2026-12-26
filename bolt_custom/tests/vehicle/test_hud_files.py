@@ -31,11 +31,11 @@ class TestHudFiles(unittest.TestCase):
     self.assertGreaterEqual(int(passed[1]) if passed else 0, TEST_COUNT, output)
 
   def test_the_unit_test_runner_leaves_them_alone(self):
-    spec = importlib.util.spec_from_file_location("starpilot_test_runner", ROOT / "tools/test_runner.py")
-    assert spec is not None and spec.loader is not None
-    runner = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(runner)
-    self.assertIn(HUD_TESTS, runner.IGNORED)
+    # in a clean program: here "tools" can be another package (openpilot/tools)
+    code = "import runpy; print(*runpy.run_path('tools/test_runner.py')['IGNORED'], sep='\\n')"
+    run = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=dict(os.environ, PYTHONPATH=str(ROOT)),
+                         capture_output=True, text=True, timeout=60, check=False)
+    self.assertIn(str(HUD_TESTS), run.stdout.splitlines(), run.stderr[-2000:])
 
 
 if __name__ == "__main__":
