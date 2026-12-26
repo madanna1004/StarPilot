@@ -10,7 +10,7 @@ from openpilot.common.basedir import BASEDIR
 
 from openpilot.common.params import Params
 
-from openpilot.selfdrive.ui.soundd import Soundd, AudibleAlert, CRITICAL_MAX, sound_list
+from openpilot.selfdrive.ui.soundd import Soundd, AudibleAlert, CRITICAL_MAX, GREEN_LIGHT, sound_list
 
 from openpilot.starpilot.audio.sound_pack import read_wav, installed_packs, read_selection, migrate_removed_selection
 
@@ -26,6 +26,7 @@ EXPECTED = {
  AudibleAlert.warningImmediate: ('dm_critical.wav', None, 1.0),
  AudibleAlert.speedDown: ('speeddown.wav', 3, 1.0),
  CRITICAL_MAX: ('dm_critical_max.wav', None, 1.0),
+ GREEN_LIGHT: ('green_light.wav', 1, 1.0),
 }
 
 def test_stock_every_event_current_upstream_mapping_and_callback(tmp_path):

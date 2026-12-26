@@ -39,6 +39,8 @@ if HARDWARE.get_device_type() in ("tici", "tizi"):
 
 AudibleAlert = log.SelfdriveState.AudibleAlert
 CRITICAL_MAX = -1 # internal sound key, not an AudibleAlert
+GREEN_LIGHT = -2 # the short, quiet sound of the green light notice, played as a prompt
+GREEN_LIGHT_ALERT = 'greenLight/warning'
 
 
 sound_list: dict[int, tuple[str, int | None, float]] = {
@@ -57,6 +59,7 @@ sound_list: dict[int, tuple[str, int | None, float]] = {
   AudibleAlert.warningImmediate: ("dm_critical.wav", None, MAX_VOLUME),
   AudibleAlert.speedDown: ("speeddown.wav", 3, MAX_VOLUME),
   CRITICAL_MAX: ("dm_critical_max.wav", None, MAX_VOLUME),
+  GREEN_LIGHT: ("green_light.wav", 1, MAX_VOLUME),
 }
 
 ALERT_VOLUME_KEYS = {
@@ -228,7 +231,7 @@ class Soundd:
       cloudlog.warning(message)
     self.reported_output_underflows = underflows
 
-  def update_alert(self, new_alert, *, chime_volume=ACC_ENGAGE_VOLUME):
+  def update_alert(self, new_alert, *, chime_volume=ACC_ENGAGE_VOLUME, sound=None):
     if new_alert == self.current_alert == AudibleAlert.disengage and chime_volume is None:
       self.chime_volume = None
     current_alert_played_once = self.current_alert == AudibleAlert.none or self.current_sound_frame >= len(self.loaded_sounds[self.current_sound])
@@ -253,7 +256,7 @@ class Soundd:
       if new_alert in (AudibleAlert.engage, AudibleAlert.disengage):
         self.chime_volume = chime_volume
       self.current_alert = new_alert
-      self.current_sound = new_alert
+      self.current_sound = new_alert if sound is None else sound
       self.current_sound_frame = 0
 
   def get_audible_alert(self, sm):
@@ -263,6 +266,8 @@ class Soundd:
       new_alert = self.axis_alerts.update(sm, new_alert, now_ns)
       if self.axis_alerts.chime_volume != ACC_ENGAGE_VOLUME:
         self.update_alert(new_alert, chime_volume=self.axis_alerts.chime_volume)
+      elif new_alert == AudibleAlert.prompt and sm['selfdriveState'].alertType == GREEN_LIGHT_ALERT:
+        self.update_alert(new_alert, sound=GREEN_LIGHT)
       else:
         self.update_alert(new_alert)
     elif check_selfdrive_timeout_alert(sm):

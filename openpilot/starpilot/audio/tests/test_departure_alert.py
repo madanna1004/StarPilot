@@ -124,7 +124,8 @@ def test_both_actual_alert_outputs_and_duration(delivery, kind, gear):
   assert a.alert_type == ALERT_TYPES[kind - 1]
   from openpilot.selfdrive.selfdrived.events import AudibleAlert, AlertStatus, Priority
 
-  assert a.audible_alert == AudibleAlert.prompt
+  # the green light notice is text first; its sound comes later, see bolt_custom/tests/vehicle/test_green_light.py
+  assert a.audible_alert == (AudibleAlert.none if kind == 1 else AudibleAlert.prompt)
   assert a.alert_status == AlertStatus.userPrompt
   assert a.priority == Priority.LOW
   assert 0 < a.duration <= 300
