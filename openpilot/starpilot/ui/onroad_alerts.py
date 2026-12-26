@@ -42,7 +42,7 @@ def _lane_notice_span(rect: rl.Rectangle) -> tuple[float, float]:
     left = max(left, hud[0] + hud[2] + 30)
   if navi is not None:
     right = min(right, navi[0] - 30)
-  if rect.width >= 2000:  # the large road: centred on the screen like the lanes above it, clear of either navigation card
+  if rect.width >= 2000:  # the large road: centered on the screen like the lanes above it, clear of either navigation card
     from openpilot.starpilot.ui.onroad_navigation import SCREEN_CENTER_X, center_room
     half = min(SCREEN_CENTER_X - left, right - SCREEN_CENTER_X, center_room(30.))
     if half >= 150:

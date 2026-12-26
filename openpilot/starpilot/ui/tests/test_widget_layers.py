@@ -87,14 +87,15 @@ def test_projection_escape_replaces_native_corner_hint():
     guard = parents[guard]
   condition = compile(ast.Expression(guard.test), str(source), 'eval')
 
-  def visible(viewport, alert_size, opened=False):
-    return eval(condition, {'AlertSize': NS(FULL='full', NONE='none')},
+  def visible(viewport, alert_size, opened=False, covered=False):
+    return eval(condition, {'AlertSize': NS(FULL='full', NONE='none'), '_carrot_hud_covers_corner': lambda: covered},
                 {'self': NS(projection_viewport=viewport), 'state': NS(alert=NS(size=alert_size), quick_select_open=opened)})
 
   assert visible(None, 'none')
   assert not visible((2880, 1080), 'none')
   assert not visible(None, 'full')
   assert not visible(None, 'none', True)
+  assert not visible(None, 'none', covered=True)  # local: our bottom-left card is on that corner
 
 
 @pytest.mark.parametrize('profile,viewport', [('large', None), ('compact', None), ('large', (2880, 1080))])
@@ -106,6 +107,7 @@ def test_renderer_dispatches_each_widget_in_saved_order(profile, viewport):
   from types import SimpleNamespace as NS
   from unittest.mock import Mock
   from openpilot.starpilot.ui.onroad_customization import MODE_WIDGET, NAV_CHIP_WIDGET, STOPPED_TIMER_WIDGET, placement, widget_order, RAIL_WIDGETS
+  from openpilot.starpilot.ui.onroad_state import is_lane_change_notice
 
   source = Path(__file__).parents[1] / 'onroad.py'
   tree = ast.parse(source.read_text())
@@ -115,6 +117,7 @@ def test_renderer_dispatches_each_widget_in_saved_order(profile, viewport):
                              'RAIL_WIDGETS': RAIL_WIDGETS, 'STOPPED_TIMER_WIDGET': STOPPED_TIMER_WIDGET,
                              'render_rear_fog': lambda *args: seen.append('rear_fog'), 'compact_wheel_warning': lambda state: False,
                'manual_slc_confirmation': lambda profile, state: False, 'AlertSize': NS(NONE='none', FULL='full'), 'CameraViewChoice': NS(NONE='none'),
+               'is_lane_change_notice': is_lane_change_notice,
                'rl': NS(Rectangle=lambda x, y, width, height: NS(x=x, y=y, width=width, height=height))}
   exec(compile(ast.Module(body=[method], type_ignores=[]), str(source), 'exec'), namespace)
   seen = []
@@ -153,8 +156,8 @@ def test_renderer_dispatches_each_widget_in_saved_order(profile, viewport):
     view.network_signal = NS(render=lambda state: seen.append('network_signal'))
     view.uniden = NS(render=lambda state: seen.append('uniden_alerts'))
   document['widgetOrder'] = {profile: order}
-  state = NS(customization=document, camera_available=True, viewport_width=1860, alert=NS(size='none'), stopped_duration_s=65,
-             appearance=NS(camera_view='road'))
+  state = NS(customization=document, camera_available=True, viewport_width=1860, alert=NS(size='none', alert_type=''),
+             stopped_duration_s=65, appearance=NS(camera_view='road'))
   namespace['_ordered_widgets'](view, NS(x=30, y=30, width=1800, height=1020), state)
   assert seen == order
   view.pip_layer.assert_called_once()  # Acquire the camera frame once, then draw each side at its layer.

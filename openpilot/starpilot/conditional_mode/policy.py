@@ -417,7 +417,7 @@ class ConditionalModePolicy:
       return self._decision(False, authority, True, warm, Reason.SCENE_UNAVAILABLE, 0)
     if (scene.standstill is False and self.cem_previous_standstill and self.cem_previous_stop_hold
         and scene.pedal_override is not True and _finite(scene.speed_mps, low=-1.0, high=100.0)
-        and scene.speed_mps < CEM_STOP_CREEP_MPS):
+        and scene.speed_mps is not None and scene.speed_mps < CEM_STOP_CREEP_MPS):
       # Creeping out of a stop-light hold without the driver's gas is not a green light: keep
       # the hold so the experimental planner keeps deciding, until it really moves or the driver presses gas.
       self.cem_active = True

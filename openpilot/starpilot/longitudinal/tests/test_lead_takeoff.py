@@ -90,7 +90,7 @@ def test_default_off_is_exact_numeric_and_state_path():
 def test_native_planner_stopped_release_and_off_trajectory_equivalence(selected_cap, family):
   from opendbc.car.hyundai.interface import CarInterface
   from opendbc.car.hyundai.values import CAR
-  from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
+  from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner, launch_accel_cap
   from openpilot.starpilot.longitudinal.profile_runtime import SelectedProfileTuning
   from openpilot.starpilot.longitudinal.tests.test_conditional_handoff import Frame as NativeFrame
   if family == 'hyundai':
@@ -106,6 +106,7 @@ def test_native_planner_stopped_release_and_off_trajectory_equivalence(selected_
   cp.openpilotLongitudinalControl = True
   native, off, enabled = (LongitudinalPlanner(cp) for _ in range(3))
   released = False
+  reached = .35 if selected_cap is None else min(selected_cap, launch_accel_cap(0.))  # local: never above our launch cap
   for tick in range(12):
     now = NOW + tick * 50_000_000
     sm = NativeFrame()
@@ -132,10 +133,10 @@ def test_native_planner_stopped_release_and_off_trajectory_equivalence(selected_
     assert (native.a_desired_trajectory == off.a_desired_trajectory).all()
     assert enabled.last_profile is None
     if selected_cap is not None:
-      assert enabled.output_a_target <= selected_cap
+      assert enabled.output_a_target <= reached
     if (native.output_should_stop and not enabled.output_should_stop and
         enabled.output_a_target > native.output_a_target and
-        enabled.output_a_target >= (.35 if selected_cap is None else selected_cap)):
+        enabled.output_a_target >= reached):
       released = True
   assert released  # Old partial port cannot release a stopped normal-ACC plan.
 

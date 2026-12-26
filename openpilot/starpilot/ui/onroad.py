@@ -358,7 +358,7 @@ class OnroadView:
     total = sum(bottom - top for top, bottom in inks) + gap
     top_y = position["y"] + (height - total) / 2
     left_x, right_x, drawn = 1e9, -1e9, []
-    for (line, role, size), (ink_top, ink_bottom) in zip(lines, inks):
+    for (line, role, size), (ink_top, ink_bottom) in zip(lines, inks, strict=True):
       x = position["x"] + center_shift + (width - self.fonts.measure(line, role, size).width) / 2
       left, right = self.fonts.horizontal_ink(line, role, size)
       left_x, right_x = min(left_x, x + left), max(right_x, x + right)
@@ -751,7 +751,7 @@ class OnroadView:
       (minutes, FontRole.BOLD, 78, 28, 53, color),
       (remainder, FontRole.MEDIUM, 35, 16, 101, rl.Color(255, 255, 255, 242)),
     )
-    if seconds < 60:  # local (Bolt EV, 2026-12-07): '23초' alone, large and centred, instead of '0분' over '23초'
+    if seconds < 60:  # local (Bolt EV, 2026-12-07): '23초' alone, large and centered, instead of '0분' over '23초'
       lines = ((remainder, FontRole.BOLD, 78, 28, 56, color),)
     for text, role, initial_size, minimum_size, center_y, tint in lines:
       size = round(initial_size * scale)

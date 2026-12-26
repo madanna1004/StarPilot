@@ -7,7 +7,7 @@ text every frame; with this they repaint only when what they show changes and ot
 A card passes a hashable key of everything it shows, its screen rectangle and a paint callback. While the key and the
 rectangle stay the same, the stored picture is drawn. A new key is painted directly that frame (nothing waits) and, once
 it has stayed the same for two frames, stored before the next frame (outside any render target, through the app's
-render-prepare hook, like the map). The picture keeps premultiplied colour and plain coverage alpha, as the corner hint
+render-prepare hook, like the map). The picture keeps premultiplied color and plain coverage alpha, as the corner hint
 does, so translucent fills and text shadows look the same as when drawn directly.
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ from collections.abc import Callable, Hashable
 
 from openpilot.starpilot.ui.raylib import rl
 
-# GL blend factors: colour = src * srcAlpha + dst * (1 - srcAlpha); alpha = src * 1 + dst * (1 - srcAlpha)
+# GL blend factors: color = src * srcAlpha + dst * (1 - srcAlpha); alpha = src * 1 + dst * (1 - srcAlpha)
 _SRC_ALPHA, _ONE_MINUS_SRC_ALPHA, _ONE, _FUNC_ADD = 0x0302, 0x0303, 1, 0x8006
 
 
@@ -41,7 +41,8 @@ class CardCache:
 
   # ---- frame side ----
   def draw(self, key: Hashable, rect: tuple[float, float, float, float], paint: Callable[[], None]) -> None:
-    rect = tuple(float(v) for v in rect)
+    x, y, w, h = rect
+    rect = (float(x), float(y), float(w), float(h))
     if not self.enabled or rect[2] < 1 or rect[3] < 1:
       paint()
       return
@@ -57,6 +58,8 @@ class CardCache:
     self._seen = (key, rect)
 
   def _blit(self, rect) -> None:
+    if self._texture is None:
+      return
     x, y = rect[0], rect[1]
     tw, th = self._size
     rl.begin_blend_mode(rl.BlendMode.BLEND_ALPHA_PREMULTIPLY)

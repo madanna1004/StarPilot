@@ -1919,7 +1919,7 @@ class Car(VehicleKeepalive):
         return self._step()
     if self.CP.brand != 'gm':
       return self._step()
-    # One cycle, one answer: the fixed car profile is checked dozens of times a cycle.
+    # Check the fixed car profile once a cycle.
     hold_config(self.CP)
     try:
       return self._step()

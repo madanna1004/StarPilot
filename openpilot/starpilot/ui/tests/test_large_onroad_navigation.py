@@ -10,7 +10,7 @@ from openpilot.selfdrive.ui.layouts import main
 from openpilot.selfdrive.ui.layouts.sidebar import Colors, Sidebar, ThermalStatus
 from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
 from openpilot.starpilot.ui.onroad_state import OnroadState, SpeedLimitObservation, OnroadInput
-from openpilot.starpilot.ui.onroad_navigation import NavigationCard
+from openpilot.starpilot.ui.onroad_navigation import LARGE_CARD_SCALE, NavigationCard
 from openpilot.starpilot.ui.navigation_state import NavigationDisplay
 from openpilot.system.ui.lib.application import MouseEvent, MousePos
 from openpilot.system.ui.widgets import Widget
@@ -162,10 +162,15 @@ def test_wheel_and_legacy_navigation_hit_boxes_follow_resized_camera(width):
   assert wheel.claimed
   wheel.release(x, 120, observed)
   assert len(emitted) == 1
-  nav = NavigationCard(Mock(profile=runtime_app.Profile.LARGE))
-  bounds = nav.bounds(observed)
+  # local: the card is as wide as its longest line, with the right edge where it was
+  fonts = Mock(profile=runtime_app.Profile.LARGE, measure=lambda text, role, size: NS(width=len(text) * size * .5))
+  nav = NavigationCard(fonts)
+  bounds, placed = nav.bounds(observed), nav._placed(observed)
+  assert 0 < bounds.width < placed.width
+  assert bounds.x + bounds.width == pytest.approx(placed.x + placed.width)
   assert bounds.x + bounds.width < width
   assert nav.press(bounds.x + 20, bounds.y + 20, observed)
   nav.release(bounds.x + 20, bounds.y + 20, observed)
   assert nav.collapsed
-  assert nav.bounds(replace(observed, viewport_width=1860)).x == 1678
+  folded = nav.bounds(replace(observed, viewport_width=1860))
+  assert folded.x + folded.width == pytest.approx(1790) and folded.width == pytest.approx(112 * LARGE_CARD_SCALE)

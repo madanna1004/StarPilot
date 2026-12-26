@@ -302,8 +302,9 @@ def test_shell_wires_native_gpu_status_layer(monkeypatch, request, profile):
     assert (placed.x, placed.y, placed.width, placed.height) == (-90, -66, 210, 132)
     push.assert_called_once_with()
     pop.assert_called_once_with()
-    translate.assert_called_once_with(1793, 920, 0)
-    scale.assert_called_once_with(104 / 180, 104 / 180, 1)
+    from openpilot.starpilot.ui.onroad_carrot_hud import MODEL_SOURCE_SCALE
+    translate.assert_called_once_with(1836., 171., 0)  # local: under the wheel (upstream 1793, 920 is on our navigation card)
+    scale.assert_called_once_with(MODEL_SOURCE_SCALE, MODEL_SOURCE_SCALE, 1)
 
 
 @pytest.mark.parametrize('choice', list(runtime_app.CameraViewChoice))

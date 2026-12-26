@@ -33,10 +33,14 @@ def test_cruise_braking_is_unchanged(error, expected):
   assert get_cruise_accel(False, 28. + error, 28., expected, 0., camry(), .05, 0., True) == pytest.approx(expected)
 
 
-@pytest.mark.parametrize('experimental,faster', ((True, False), (False, True)))
-def test_experimental_and_requested_faster_takeoffs_keep_existing_response(experimental, faster):
-  assert get_cruise_accel(experimental, 28.4, 28., .4, 0., camry(), .05, 0., True,
-                          faster_takeoffs=faster) == pytest.approx(.4)
+def test_experimental_keeps_existing_response():
+  assert get_cruise_accel(True, 28.4, 28., .4, 0., camry(), .05, 0., True) == pytest.approx(.4)
+
+
+@pytest.mark.parametrize('faster', (False, True))
+def test_faster_takeoffs_approach_the_set_speed_as_gently_as_normal(faster):
+  # local: upstream answers the whole difference at once with Faster Takeoffs, at every speed
+  assert get_cruise_accel(False, 28.4, 28., .2, 0., camry(), .05, 0., True, faster_takeoffs=faster) == pytest.approx(.2)
 
 
 def test_large_cruise_error_still_reaches_existing_acceleration_cap():
@@ -114,4 +118,4 @@ def test_elantra_fast_takeoffs_settle_only_during_clear_cruise(case, monkeypatch
   if case == 'settling':
     error = 20. - sm['carState'].vEgo
     assert candidate.output_a_target == pytest.approx(error / 2.)
-    assert original.output_a_target == pytest.approx(error)
+    assert original.output_a_target == pytest.approx(error / 2.)  # local: also with Faster Takeoffs

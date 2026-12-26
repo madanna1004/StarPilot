@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import os
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 
 try:
   import fcntl
@@ -33,7 +33,7 @@ def _shared_lock_fd() -> int:
 
 
 @contextlib.contextmanager
-def usbgpu_bus_lock() -> Iterator[None]:
+def usbgpu_bus_lock() -> Generator[None]:
   """Serialize eGPU and external-display libusb calls across processes.
 
   The lock is reentrant for nested eGPU transactions such as a vendor-control

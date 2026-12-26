@@ -1,7 +1,7 @@
 """Local Bolt EV patch (2026-12-23): stop closer behind a car that stands still.
 
 The planner keeps 6 m to a standing car and the driving model about as much, and both brake less and less towards the
-end, so the car came to rest 6-9 m behind it and the driver kept closing the gap by hand to 4-5 m. In the last metres
+end, so the car came to rest 6-9 m behind it and the driver kept closing the gap by hand to 4-5 m. In the last meters
 this lets the car roll on to TARGET_GAP instead: the braking may ease to what a steady stop there needs. Applied to nine
 recorded stops the median gap goes from 6.5 to 5.4 m and the smallest stays 4.8 m.
 

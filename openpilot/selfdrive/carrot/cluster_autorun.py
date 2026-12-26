@@ -286,7 +286,7 @@ def _run_cluster_once(
     output_mode: str = "usb",
     usbgpu_active: bool = False,
 ) -> None:
-    from selfdrive.carrot import cluster_run
+    from openpilot.selfdrive.carrot import cluster_run
     # Install before renderer/encoder dependencies can bind graphics symbols.
     cluster_run.configure_cluster_graphics()
     from cluster_h264_pipeline import H264PipelineInitializationError
