@@ -315,10 +315,14 @@ class CarrotNaviCerealPublisher:
                params: Any | None = None) -> None:
     if messaging_module is None:
       import openpilot.cereal.messaging as messaging_module
+    from openpilot.cereal.services import SERVICE_LIST
+    services = [name for name in ("carrotNavi", "carrotNaviMedia") if name in SERVICE_LIST]
+    if len(services) < 2:
+      raise RuntimeError("this openpilot has no carrotNavi service (carrotpilot has)")
 
     self.receiver = receiver
     self.messaging = messaging_module
-    self.pm = messaging_module.PubMaster(["carrotNavi", "carrotNaviMedia"])
+    self.pm = messaging_module.PubMaster(services)
     if params is None:
       try:
         from openpilot.common.params import Params
